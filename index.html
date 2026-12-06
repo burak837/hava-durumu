@@ -233,7 +233,7 @@
           <option value="temperature_2m_min">Min Sıcaklık (°C)</option>
           <option value="precipitation_sum">Toplam Yağış (mm)</option>
         </select>
-        <button id="cmpBtn">8 Modeli Karşılaştır</button>
+        <button id="cmpBtn">9 Modeli Karşılaştır</button>
         <span class="status-text" id="cmpStatus">Tüm modelleri aynı grafikte görmek için tıklayın.</span>
       </div>
       <div class="chart-box" id="compareChart"></div>
@@ -306,6 +306,7 @@ const AYLAR = ["", "Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Ey
 const MAP_CACHE_MS = 30 * 60 * 1000; // 30 dakika
 
 const MODELS = {
+  "Aydın AI (Super-Ensemble)": { url: "./aydin_ai.json", isLocalAI: true, days: 10, color: "#a855f7", short: "AydınAI" },
   "Google WeatherNext 3 (5-10 km)": { url: ENSEMBLE_URL, slug: "google_weathernext3_ensemble_mean", meta: "https://ensemble-api.open-meteo.com/data/google_weathernext3_ensemble_mean/static/meta.json", ens: true, days: 15, color: "#38bdf8", short: "WN3" },
   "Google WeatherNext 2 (25 km)": { url: ENSEMBLE_URL, slug: "google_weathernext2_ensemble", meta: "https://ensemble-api.open-meteo.com/data/google_weathernext2_ensemble/static/meta.json", ens: true, days: 15, color: "#818cf8", short: "WN2" },
   "ECMWF AIFS (25 km)": { url: FORECAST_URL, slug: "ecmwf_aifs025_single", meta: "https://api.open-meteo.com/data/ecmwf_aifs025_single/static/meta.json", ens: false, days: 15, color: "#f97316", short: "AIFS" },
@@ -503,6 +504,12 @@ async function fetchMeta(url) {
 
 // Ana Tahmin Çekme
 async function fetchModelData(cfg) {
+  if (cfg.isLocalAI) {
+    const res = await fetch(`${cfg.url}?t=${Date.now()}`);
+    if (!res.ok) throw new Error("aydin_ai.json yüklenemedi");
+    return await res.json();
+  }
+
   const tiers = cfg.ens ? [
     ["temperature_2m","dew_point_2m","precipitation","cloud_cover","pressure_msl","wind_speed_10m","temperature_850hPa","geopotential_height_500hPa"],
     ["temperature_2m","precipitation","wind_speed_10m","pressure_msl"]
@@ -566,7 +573,10 @@ async function loadForecast() {
   document.getElementById("runInfo").textContent = "Veri çekiliyor...";
   const cfg = MODELS[currentModel];
   try {
-    const [data, meta] = await Promise.all([fetchModelData(cfg), fetchMeta(cfg.meta)]);
+    const data = await fetchModelData(cfg);
+    const meta = cfg.isLocalAI
+      ? `Güncelleme: ${data.updated_utc || "Bilinmiyor"}`
+      : await fetchMeta(cfg.meta);
     lastData = data;
     document.getElementById("runInfo").textContent = meta;
     const elev = data.elevation != null ? `${Math.round(data.elevation)} m` : "-- m";
@@ -735,7 +745,7 @@ function drawUpperChart() {
 // Model Karşılaştırma
 document.getElementById("cmpBtn").onclick = async () => {
   const st = document.getElementById("cmpStatus");
-  st.textContent = "8 model paralel çekiliyor...";
+  st.textContent = "9 model paralel çekiliyor...";
   const entries = Object.entries(MODELS);
   const res = await Promise.allSettled(entries.map(([, cfg]) => fetchModelData(cfg)));
   compareData = {};
@@ -761,7 +771,7 @@ function drawCompareChart() {
       if (v != null) buckets[idx].push(v);
       return v ?? null;
     });
-    series.push({ name: cfg.short, type: "line", data: arr, itemStyle: { color: cfg.color }, lineStyle: { width: 1.6 } });
+    series.push({ name: cfg.short, type: "line", data: arr, itemStyle: { color: cfg.color }, lineStyle: { width: cfg.isLocalAI ? 2.8 : 1.6 } });
   });
 
   series.push({
@@ -854,6 +864,11 @@ const LONS = Array.from({length: 17}, (_, i) => +(14 + i * 2).toFixed(1));
 
 document.getElementById("drawMapBtn").onclick = async () => {
   const cfg = MODELS[currentModel];
+  if (cfg.isLocalAI) {
+    document.getElementById("mapStatus").textContent = "Aydın AI noktasal modeldir. Harita için başka bir model seçin.";
+    return;
+  }
+
   const cacheKey = `${cfg.slug}_${cfg.days}`;
   const cached = mapCache[cacheKey];
 
@@ -963,7 +978,6 @@ function renderMapOverlay() {
           ? (arr[tIdx] || 0) + (arr[tIdx + 1] || 0) + (arr[tIdx + 2] || 0)
           : arr[tIdx];
       } else if (metric === "snowfall") {
-        // WeatherNext gibi snowfall dönmeyen modellerde 2m sıcaklık <= 1°C iken yağıştan tahmini kar
         const tArr = h.temperature_2m || h.temperature_2m_member01;
         const pArr = h.precipitation || h.precipitation_member01;
         if (tArr && pArr) {
