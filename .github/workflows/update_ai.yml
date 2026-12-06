@@ -1,0 +1,35 @@
+name: Aydin AI Tahmin Guncelleme
+
+on:
+  schedule:
+    - cron: "15 0,6,12,18 * * *" # Her gün 00:15, 06:15, 12:15, 18:15 UTC
+  workflow_dispatch: # İstersen GitHub'dan tek tıkla manuel tetikleme
+
+permissions:
+  contents: write
+
+jobs:
+  predict:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Python kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Kütüphaneleri kur
+        run: pip install -r requirements.txt
+
+      - name: Tahmin üret
+        run: python predict_aydin.py
+
+      - name: Sonucu depoya kaydet
+        run: |
+          git config user.name "Aydin AI Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add aydin_ai.json
+          git diff --staged --quiet || git commit -m "Aydin AI tahmini guncellendi"
+          git push
