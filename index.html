@@ -95,6 +95,7 @@
 
     /* Map */
     #leafletMap { width: 100%; height: 340px; border-radius: 10px; z-index: 1; background: #0f172a; }
+    #leafletMap .leaflet-tile-pane { filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(88%); }
     .slider-row { display: flex; align-items: center; gap: 10px; }
     .slider-row input[type="range"] { flex: 1; padding: 0; }
 
@@ -365,9 +366,9 @@ const charts = {
 };
 window.addEventListener("resize", () => Object.values(charts).forEach(c => c.resize()));
 
-// Leaflet Harita
+// Leaflet Harita (Ücretsiz OpenStreetMap + koyu filtre)
 const map = L.map("leafletMap", { zoomControl: true }).setView([41.5, 31.0], 5);
-L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", { attribution: "&copy; OSM & CartoDB" }).addTo(map);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap" }).addTo(map);
 let locMarker = L.marker([currentLoc.lat, currentLoc.lon]).addTo(map);
 let gridOverlay = null;
 
@@ -509,7 +510,6 @@ async function fetchModelData(cfg) {
     if (!h[k] && h[`${k}_member01`]) h[k] = h[`${k}_member01`];
   });
 
-  // WeatherNext için tahmini kar ve günlük özet
   if (!h.snowfall && h.temperature_2m && h.precipitation) {
     h.snowfall = h.time.map((_, i) => {
       const t = h.temperature_2m[i], p = h.precipitation[i];
@@ -568,7 +568,6 @@ function updateUI() {
   const hm = h.relative_humidity_2m?.[idx] != null ? `${h.relative_humidity_2m[idx]}%` : "-";
   document.getElementById("cPres").textContent = `${pr} | ${hm}`;
 
-  // Yetenek kontrolü
   availableVars = new Set(Object.keys(PARAM_META).filter(k => Array.isArray(h[k]) && h[k].some(v => v != null)));
   const reqs = {
     upper_850_500: ["temperature_850hPa", "geopotential_height_500hPa"],
@@ -590,7 +589,6 @@ function updateUI() {
   sp.innerHTML = "";
   availableVars.forEach(k => sp.add(new Option(`${PARAM_META[k][0]} (${PARAM_META[k][1]})`, k)));
 
-  // Günlük kartlar
   const strip = document.getElementById("dailyStrip");
   strip.innerHTML = "";
   d.time.forEach((dayStr, i) => {
@@ -624,7 +622,6 @@ function selectDay(dayStr) {
   const h = lastData.hourly;
   const idxs = h.time.map((t, i) => t.startsWith(dayStr) ? i : -1).filter(i => i >= 0);
 
-  // Uyarı Bandı
   const temps = idxs.map(i => h.temperature_2m?.[i]).filter(v => v != null);
   const rainSum = idxs.reduce((s, i) => s + (h.precipitation?.[i] || 0), 0);
   const snowSum = idxs.reduce((s, i) => s + (h.snowfall?.[i] || 0), 0);
@@ -638,7 +635,6 @@ function selectDay(dayStr) {
   ab.style.display = alerts.length ? "block" : "none";
   ab.textContent = "⚠️ UYARI: " + alerts.join("  •  ");
 
-  // Saatlik Grafik (ECharts)
   charts.hourly.setOption({
     backgroundColor: "transparent",
     tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#38bdf8", textStyle: { color: "#f8fafc" } },
@@ -654,7 +650,6 @@ function selectDay(dayStr) {
     ]
   }, true);
 
-  // Saatlik Tablo
   const tb = document.getElementById("hourlyTbody");
   tb.innerHTML = idxs.map(i => {
     const p = h.precipitation?.[i], s = h.snowfall?.[i];
