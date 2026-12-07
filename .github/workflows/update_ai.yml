@@ -2,7 +2,7 @@ name: Aydin AI Tahmin Guncelleme
 
 on:
   schedule:
-    - cron: "15 0,6,12,18 * * *" # Her gün 00:15, 06:15, 12:15, 18:15 UTC
+    - cron: '17 */6 * * *'
   workflow_dispatch: # İstersen GitHub'dan tek tıkla manuel tetikleme
 
 permissions:
