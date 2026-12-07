@@ -46,7 +46,9 @@
     .btn-purple { background: #7c3aed; }
     .row { display: flex; gap: 8px; }
     .meta-box { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 12px; color: var(--muted); line-height: 1.6; }
-    .elev-badge { display: inline-block; background: var(--panel-2); color: var(--accent); padding: 2px 7px; border-radius: 6px; font-weight: 600; font-size: 11.5px; margin-top: 4px; }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .elev-badge { display: inline-block; background: var(--panel-2); color: var(--accent); padding: 2px 7px; border-radius: 6px; font-weight: 600; font-size: 11.5px; }
+    .sun-badge { display: inline-block; background: var(--panel-2); color: #fbbf24; padding: 2px 7px; border-radius: 6px; font-weight: 600; font-size: 11.5px; }
 
     /* Main Area */
     .main { flex: 1; display: flex; flex-direction: column; padding: 16px 20px; gap: 12px; min-width: 0; }
@@ -74,6 +76,18 @@
     .toolbar button { width: auto; padding: 6px 12px; font-size: 12px; }
     .toolbar select { width: auto; min-width: 170px; padding: 6px 10px; font-size: 12px; }
     .status-text { font-size: 12px; color: var(--muted); }
+
+    /* Verification Scoreboard */
+    .ver-box {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+      padding: 8px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px;
+    }
+    .ver-title { color: var(--muted); font-weight: 700; margin-right: 4px; }
+    .ver-pill {
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
+      padding: 3px 8px; font-weight: 600; color: #e2e8f0;
+    }
+    .ver-pill.best { border-color: #a855f7; color: #e9d5ff; background: rgba(168, 85, 247, 0.16); }
 
     /* Hourly Table */
     .table-wrap { overflow-x: auto; max-height: 340px; overflow-y: auto; }
@@ -107,7 +121,7 @@
     .legend-title { font-weight: 700; margin-bottom: 5px; color: var(--accent); }
     .legend-bar { height: 10px; border-radius: 4px; width: 100%; margin-bottom: 4px; }
     .legend-labels { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); }
-    .slider-row { display: flex; align-items: center; gap: 10px; }
+    .slider-row { display: flex; align-items: center; gap: 8px; }
     .slider-row input[type="range"] { flex: 1; padding: 0; }
 
     /* Mobile Responsive */
@@ -165,8 +179,11 @@
 
     <div class="meta-box" id="metaBox">
       <strong id="locTitle" style="color:#f8fafc;">Aydın, Efeler, Türkiye</strong><br />
-      <span id="runInfo">Veri yükleniyor...</span><br />
-      <span class="elev-badge" id="elevInfo">🏔️ Rakım: -- m</span>
+      <span id="runInfo">Veri yükleniyor...</span>
+      <div class="badge-row">
+        <span class="elev-badge" id="elevInfo">🏔️ Rakım: -- m</span>
+        <span class="sun-badge" id="sunInfo">🌅 --:-- / 🌇 --:--</span>
+      </div>
     </div>
   </aside>
 
@@ -204,7 +221,7 @@
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Saat</th><th>Durum</th><th>2m</th><th>850 hPa</th><th>Yağış / Kar</th><th>Rüzgar</th><th>Basınç</th><th>Nem</th></tr>
+            <tr><th>Saat</th><th>Durum</th><th>2m</th><th>850 hPa</th><th>Yağış / Kar</th><th>Rüzgar & Yön</th><th>Basınç</th><th>Nem</th></tr>
           </thead>
           <tbody id="hourlyTbody"></tbody>
         </table>
@@ -225,8 +242,12 @@
       <div class="chart-box" id="upperChart"></div>
     </section>
 
-    <!-- 4. Model Karşılaştırma -->
+    <!-- 4. Model Karşılaştırma & 7 Günlük Doğrulama -->
     <section class="tab-panel" id="tabCompare">
+      <div class="ver-box" id="verBox">
+        <span class="ver-title">🏆 Son 7 Gün Doğrulama (Aydın):</span>
+        <span class="status-text">Skorlar yükleniyor...</span>
+      </div>
       <div class="toolbar">
         <select id="cmpMetric">
           <option value="temperature_2m_max">Maks Sıcaklık (°C)</option>
@@ -275,6 +296,7 @@
         </div>
       </div>
       <div class="slider-row">
+        <button id="mapPlay" class="btn-teal" style="width:40px;" title="Oynat / Durdur">▶</button>
         <button id="mapPrev" class="btn-sec" style="width:36px;">&lt;</button>
         <input id="mapSlider" type="range" min="0" max="0" value="0" />
         <button id="mapNext" class="btn-sec" style="width:36px;">&gt;</button>
@@ -303,7 +325,7 @@
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 const ENSEMBLE_URL = "https://ensemble-api.open-meteo.com/v1/ensemble";
 const AYLAR = ["", "Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
-const MAP_CACHE_MS = 30 * 60 * 1000; // 30 dakika
+const MAP_CACHE_MS = 30 * 60 * 1000;
 
 const MODELS = {
   "Aydın AI (Super-Ensemble)": { url: "./aydin_ai.json", isLocalAI: true, days: 10, color: "#a855f7", short: "AydınAI" },
@@ -365,11 +387,41 @@ function describeWeather(code, precip, temp, isDaily=false) {
   return "⛅ Yağışsız";
 }
 
+// Rüzgar yön oku ve pusula etiketi (Meteorolojik açı: estiği yön)
+function formatWindDir(deg) {
+  if (deg == null || isNaN(deg)) return "";
+  const arrows = ["↓", "↙", "←", "↖", "↑", "↗", "→", "↘"];
+  const labels = ["K", "KD", "D", "GD", "G", "GB", "B", "KB"];
+  const idx = Math.round((((deg % 360) + 360) % 360) / 45) % 8;
+  return `${arrows[idx]} ${labels[idx]}`;
+}
+
+// Konum için Gün Doğumu & Batımı Hesaplayıcı (API gerektirmez)
+function calcSunTimes(lat, lon, date = new Date()) {
+  const rad = Math.PI / 180;
+  const dayOfYear = Math.floor((date - new Date(date.getFullYear(), 0, 0)) / 86400000);
+  const decl = -23.44 * Math.cos(rad * (360 / 365) * (dayOfYear + 10));
+  const cosH = (Math.cos(90.833 * rad) - Math.sin(lat * rad) * Math.sin(decl * rad)) / (Math.cos(lat * rad) * Math.cos(decl * rad));
+  if (cosH < -1 || cosH > 1) return "🌅 --:-- / 🌇 --:--";
+  const H = Math.acos(cosH) / rad / 15;
+  const B = (360 / 365) * (dayOfYear - 81) * rad;
+  const eot = (9.87 * Math.sin(2 * B) - 7.53 * Math.cos(B) - 1.5 * Math.sin(B)) / 60;
+  const tzOffset = -date.getTimezoneOffset() / 60;
+  const solarNoon = 12 - (lon / 15) + tzOffset - eot;
+  const fmt = (h) => {
+    const norm = ((h % 24) + 24) % 24;
+    const hh = Math.floor(norm), mm = Math.round((norm - hh) * 60);
+    return `${String(mm === 60 ? (hh + 1) % 24 : hh).padStart(2, "0")}:${String(mm === 60 ? 0 : mm).padStart(2, "0")}`;
+  };
+  return `🌅 ${fmt(solarNoon - H)} / 🌇 ${fmt(solarNoon + H)}`;
+}
+
 // Durum Yönetimi
 let favorites = JSON.parse(localStorage.getItem("weather_favs") || "null") || [{ name: "Aydın, Efeler, Türkiye", lat: 37.8444, lon: 27.8458 }];
 let currentLoc = { ...favorites[0] };
 let currentModel = Object.keys(MODELS)[0];
 let lastData = null;
+let prevAiData = null;
 let selectedDay = null;
 let availableVars = new Set();
 let activeUpperMode = "upper_850_500";
@@ -377,7 +429,8 @@ let compareData = {};
 let ensembleData = null;
 let mapGrid = null;
 let mapFrameIdx = 0;
-const mapCache = {}; // 30 dk bellek önbelleği
+let mapPlayTimer = null;
+const mapCache = {};
 
 // ECharts örnekleri
 const charts = {
@@ -388,7 +441,7 @@ const charts = {
 };
 window.addEventListener("resize", () => Object.values(charts).forEach(c => c.resize()));
 
-// Leaflet Harita (Ücretsiz OpenStreetMap + koyu filtre)
+// Leaflet Harita
 const map = L.map("leafletMap", { zoomControl: true }).setView([41.5, 31.0], 5);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap" }).addTo(map);
 let locMarker = L.marker([currentLoc.lat, currentLoc.lon]).addTo(map);
@@ -417,7 +470,7 @@ map.on("click", async (e) => {
 // UI Başlatma
 const modelSelect = document.getElementById("modelSelect");
 Object.keys(MODELS).forEach(m => modelSelect.add(new Option(m, m)));
-modelSelect.onchange = () => { currentModel = modelSelect.value; loadForecast(); };
+modelSelect.onchange = () => { stopMapPlay(); currentModel = modelSelect.value; loadForecast(); };
 
 const ensModelSelect = document.getElementById("ensModelSelect");
 Object.keys(ENS_MODELS).forEach(m => ensModelSelect.add(new Option(m, m)));
@@ -425,6 +478,7 @@ Object.keys(ENS_MODELS).forEach(m => ensModelSelect.add(new Option(m, m)));
 function switchTab(tabId) {
   document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === tabId));
   document.querySelectorAll("#pcTabs button, #mobileTabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === tabId));
+  if (tabId !== "tabMap") stopMapPlay();
   setTimeout(() => {
     Object.values(charts).forEach(c => c.resize());
     if (tabId === "tabMap") map.invalidateSize();
@@ -482,7 +536,24 @@ async function doSearch() {
 }
 document.getElementById("searchBtn").onclick = doSearch;
 document.getElementById("searchInput").addEventListener("keydown", e => { if (e.key === "Enter") doSearch(); });
-document.getElementById("refreshBtn").onclick = () => loadForecast();
+document.getElementById("refreshBtn").onclick = () => { loadForecast(); loadVerification(); };
+
+// 7 Günlük Doğrulama Tablosunu Yükle
+async function loadVerification() {
+  const box = document.getElementById("verBox");
+  try {
+    const res = await fetch(`./verification.json?t=${Date.now()}`);
+    if (!res.ok) throw new Error();
+    const v = await res.json();
+    if (!v.scores?.length) throw new Error();
+    const pills = v.scores.map((s, i) =>
+      `<span class="ver-pill ${i === 0 ? 'best' : ''}">${i === 0 ? '🥇' : `#${i + 1}`} ${s.model}: ${s.mae}°C</span>`
+    ).join("");
+    box.innerHTML = `<span class="ver-title">🏆 Son 7 Gün Hata (MAE · ${v.period}):</span>${pills}`;
+  } catch {
+    box.innerHTML = `<span class="ver-title">🏆 Son 7 Gün Doğrulama:</span><span class="status-text">verification.json bekleniyor.</span>`;
+  }
+}
 
 // Meta (Run Saati)
 async function fetchMeta(url) {
@@ -511,11 +582,11 @@ async function fetchModelData(cfg) {
   }
 
   const tiers = cfg.ens ? [
-    ["temperature_2m","dew_point_2m","precipitation","cloud_cover","pressure_msl","wind_speed_10m","temperature_850hPa","geopotential_height_500hPa"],
+    ["temperature_2m","dew_point_2m","precipitation","cloud_cover","pressure_msl","wind_speed_10m","wind_direction_10m","temperature_850hPa","geopotential_height_500hPa"],
     ["temperature_2m","precipitation","wind_speed_10m","pressure_msl"]
   ] : [
-    ["temperature_2m","apparent_temperature","dew_point_2m","relative_humidity_2m","precipitation","snowfall","weather_code","cloud_cover","pressure_msl","wind_speed_10m","wind_gusts_10m","freezing_level_height","temperature_850hPa","geopotential_height_500hPa","cape"],
-    ["temperature_2m","relative_humidity_2m","precipitation","weather_code","pressure_msl","wind_speed_10m"]
+    ["temperature_2m","apparent_temperature","dew_point_2m","relative_humidity_2m","precipitation","snowfall","weather_code","cloud_cover","pressure_msl","wind_speed_10m","wind_direction_10m","wind_gusts_10m","freezing_level_height","temperature_850hPa","geopotential_height_500hPa","cape"],
+    ["temperature_2m","relative_humidity_2m","precipitation","weather_code","pressure_msl","wind_speed_10m","wind_direction_10m"]
   ];
 
   let data = null;
@@ -534,7 +605,7 @@ async function fetchModelData(cfg) {
   if (!data) throw new Error("API hatası");
 
   const h = data.hourly || {};
-  Object.keys(PARAM_META).forEach(k => {
+  [...Object.keys(PARAM_META), "wind_direction_10m"].forEach(k => {
     if (!h[k] && h[`${k}_member01`]) h[k] = h[`${k}_member01`];
   });
 
@@ -574,6 +645,11 @@ async function loadForecast() {
   const cfg = MODELS[currentModel];
   try {
     const data = await fetchModelData(cfg);
+    if (cfg.isLocalAI) {
+      prevAiData = await fetch(`./aydin_ai_prev.json?t=${Date.now()}`).then(r => r.ok ? r.json() : null).catch(() => null);
+    } else {
+      prevAiData = null;
+    }
     const meta = cfg.isLocalAI
       ? `Güncelleme: ${data.updated_utc || "Bilinmiyor"}`
       : await fetchMeta(cfg.meta);
@@ -581,6 +657,7 @@ async function loadForecast() {
     document.getElementById("runInfo").textContent = meta;
     const elev = data.elevation != null ? `${Math.round(data.elevation)} m` : "-- m";
     document.getElementById("elevInfo").textContent = `🏔️ Rakım: ${elev}`;
+    document.getElementById("sunInfo").textContent = calcSunTimes(currentLoc.lat, currentLoc.lon);
     updateUI();
   } catch (e) {
     document.getElementById("runInfo").textContent = "Hata: " + e.message;
@@ -596,7 +673,8 @@ function updateUI() {
   document.getElementById("cCond").textContent = describeWeather(h.weather_code?.[idx], h.precipitation?.[idx], h.temperature_2m?.[idx]);
   document.getElementById("cTemp").textContent = h.temperature_2m?.[idx] != null ? `${h.temperature_2m[idx]} °C` : "-";
   document.getElementById("cPrec").textContent = h.precipitation?.[idx] != null ? `${h.precipitation[idx]} mm` : "-";
-  document.getElementById("cWind").textContent = h.wind_speed_10m?.[idx] != null ? `${h.wind_speed_10m[idx]} km/s` : "-";
+  const wDir = formatWindDir(h.wind_direction_10m?.[idx]);
+  document.getElementById("cWind").textContent = h.wind_speed_10m?.[idx] != null ? `${h.wind_speed_10m[idx]} km/s ${wDir}`.trim() : "-";
   const pr = h.pressure_msl?.[idx] != null ? `${h.pressure_msl[idx]} hPa` : "-";
   const hm = h.relative_humidity_2m?.[idx] != null ? `${h.relative_humidity_2m[idx]}%` : "-";
   document.getElementById("cPres").textContent = `${pr} | ${hm}`;
@@ -650,7 +728,8 @@ function selectDay(dayStr) {
   selectedDay = dayStr;
   document.querySelectorAll(".day-card").forEach(c => c.classList.toggle("active", c.dataset.day === dayStr));
   const dt = new Date(dayStr + "T00:00:00");
-  document.getElementById("selectedDayBanner").textContent = `Seçili Gün: ${dt.getDate()} ${AYLAR[dt.getMonth()+1]} ${dt.getFullYear()}`;
+  const prevNote = prevAiData?.updated_utc ? `  •  Kesikli çizgi: Önceki Run (${prevAiData.updated_utc})` : "";
+  document.getElementById("selectedDayBanner").textContent = `Seçili Gün: ${dt.getDate()} ${AYLAR[dt.getMonth()+1]} ${dt.getFullYear()}${prevNote}`;
 
   const h = lastData.hourly;
   const idxs = h.time.map((t, i) => t.startsWith(dayStr) ? i : -1).filter(i => i >= 0);
@@ -668,32 +747,49 @@ function selectDay(dayStr) {
   ab.style.display = alerts.length ? "block" : "none";
   ab.textContent = "⚠️ UYARI: " + alerts.join("  •  ");
 
+  const hourlySeries = [
+    { name: "Sıcaklık (°C)", type: "line", smooth: true, data: idxs.map(i => h.temperature_2m?.[i]), itemStyle: { color: "#f97316" }, lineStyle: { width: 2.5 } },
+    { name: "Yağış (mm)", type: "bar", yAxisIndex: 1, data: idxs.map(i => h.precipitation?.[i] || 0), itemStyle: { color: "rgba(56,189,248,0.45)" } }
+  ];
+
+  // Run-to-Run (Önceki AI çıktısı karşılaştırması)
+  if (prevAiData?.hourly?.time) {
+    const prevMap = Object.fromEntries(prevAiData.hourly.time.map((t, i) => [t, prevAiData.hourly.temperature_2m?.[i]]));
+    const prevArr = idxs.map(i => prevMap[h.time[i]] ?? null);
+    if (prevArr.some(v => v != null)) {
+      hourlySeries.push({
+        name: "Önceki Run (°C)", type: "line", smooth: true, showSymbol: false,
+        data: prevArr, itemStyle: { color: "#94a3b8" }, lineStyle: { width: 1.6, type: "dashed" }
+      });
+    }
+  }
+
   charts.hourly.setOption({
     backgroundColor: "transparent",
     tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#38bdf8", textStyle: { color: "#f8fafc" } },
-    grid: { left: 42, right: 42, top: 24, bottom: 28 },
+    legend: { textStyle: { color: "#cbd5e1", fontSize: 11 }, top: 0 },
+    grid: { left: 42, right: 42, top: 32, bottom: 28 },
     xAxis: { type: "category", data: idxs.map(i => h.time[i].slice(11, 16)), axisLabel: { color: "#94a3b8" } },
     yAxis: [
       { type: "value", name: "°C", nameTextStyle: { color: "#f97316" }, axisLabel: { color: "#f97316" }, splitLine: { lineStyle: { color: "#334155", type: "dashed" } } },
       { type: "value", name: "mm", nameTextStyle: { color: "#38bdf8" }, axisLabel: { color: "#38bdf8" }, splitLine: { show: false } }
     ],
-    series: [
-      { name: "Sıcaklık (°C)", type: "line", smooth: true, data: idxs.map(i => h.temperature_2m?.[i]), itemStyle: { color: "#f97316" }, lineStyle: { width: 2.5 } },
-      { name: "Yağış (mm)", type: "bar", yAxisIndex: 1, data: idxs.map(i => h.precipitation?.[i] || 0), itemStyle: { color: "rgba(56,189,248,0.45)" } }
-    ]
+    series: hourlySeries
   }, true);
 
   const tb = document.getElementById("hourlyTbody");
   tb.innerHTML = idxs.map(i => {
     const p = h.precipitation?.[i], s = h.snowfall?.[i];
     const pStr = s > 0 ? `${p || 0} mm (${s} cm)` : (p != null ? `${p} mm` : "-");
+    const wSpd = h.wind_speed_10m?.[i] ?? "-";
+    const wArrow = formatWindDir(h.wind_direction_10m?.[i]);
     return `<tr>
       <td>${h.time[i].slice(11,16)}</td>
       <td>${describeWeather(h.weather_code?.[i], p, h.temperature_2m?.[i])}</td>
       <td>${h.temperature_2m?.[i] ?? "-"} °C</td>
       <td>${h.temperature_850hPa?.[i] ?? "-"} °C</td>
       <td class="${p > 0 ? 'rain-cell' : ''}">${pStr}</td>
-      <td>${h.wind_speed_10m?.[i] ?? "-"} km/s</td>
+      <td>${wSpd} km/s ${wArrow}</td>
       <td>${h.pressure_msl?.[i] ?? "-"}</td>
       <td>${h.relative_humidity_2m?.[i] ?? "-"}%</td>
     </tr>`;
@@ -858,11 +954,28 @@ function drawEnsembleChart() {
   }, true);
 }
 
-// Harita (Pürüzsüz Bilinear Enterpolasyon + 30 Dk Önbellek + Lejant)
+// Harita (Bilinear Enterpolasyon + Önbellek + Oynat/Durdur)
 const LATS = Array.from({length: 11}, (_, i) => +(34 + i * 2).toFixed(1));
 const LONS = Array.from({length: 17}, (_, i) => +(14 + i * 2).toFixed(1));
 
+function stopMapPlay() {
+  if (mapPlayTimer) { clearInterval(mapPlayTimer); mapPlayTimer = null; }
+  document.getElementById("mapPlay").textContent = "▶";
+}
+
+document.getElementById("mapPlay").onclick = () => {
+  if (!mapGrid) return;
+  if (mapPlayTimer) { stopMapPlay(); return; }
+  document.getElementById("mapPlay").textContent = "⏸";
+  mapPlayTimer = setInterval(() => {
+    mapFrameIdx = (mapFrameIdx + 1) % mapGrid.times.length;
+    document.getElementById("mapSlider").value = mapFrameIdx;
+    renderMapOverlay();
+  }, 650);
+};
+
 document.getElementById("drawMapBtn").onclick = async () => {
+  stopMapPlay();
   const cfg = MODELS[currentModel];
   if (cfg.isLocalAI) {
     document.getElementById("mapStatus").textContent = "Aydın AI noktasal modeldir. Harita için başka bir model seçin.";
@@ -871,7 +984,6 @@ document.getElementById("drawMapBtn").onclick = async () => {
 
   const cacheKey = `${cfg.slug}_${cfg.days}`;
   const cached = mapCache[cacheKey];
-
   if (cached && (Date.now() - cached.ts < MAP_CACHE_MS)) {
     mapGrid = cached.data;
     const sl = document.getElementById("mapSlider");
@@ -993,7 +1105,6 @@ function renderMapOverlay() {
     }
   }
 
-  // 320x200 pürüzsüz bilinear enterpolasyon tuvali
   const W = 320, H = 200;
   const canvas = document.createElement("canvas");
   canvas.width = W; canvas.height = H;
@@ -1028,9 +1139,9 @@ function renderMapOverlay() {
 }
 
 document.getElementById("mapMetric").onchange = renderMapOverlay;
-document.getElementById("mapSlider").oninput = (e) => { mapFrameIdx = +e.target.value; renderMapOverlay(); };
-document.getElementById("mapPrev").onclick = () => { if (mapFrameIdx > 0) { mapFrameIdx--; document.getElementById("mapSlider").value = mapFrameIdx; renderMapOverlay(); } };
-document.getElementById("mapNext").onclick = () => { if (mapGrid && mapFrameIdx < mapGrid.times.length - 1) { mapFrameIdx++; document.getElementById("mapSlider").value = mapFrameIdx; renderMapOverlay(); } };
+document.getElementById("mapSlider").oninput = (e) => { stopMapPlay(); mapFrameIdx = +e.target.value; renderMapOverlay(); };
+document.getElementById("mapPrev").onclick = () => { stopMapPlay(); if (mapFrameIdx > 0) { mapFrameIdx--; document.getElementById("mapSlider").value = mapFrameIdx; renderMapOverlay(); } };
+document.getElementById("mapNext").onclick = () => { stopMapPlay(); if (mapGrid && mapFrameIdx < mapGrid.times.length - 1) { mapFrameIdx++; document.getElementById("mapSlider").value = mapFrameIdx; renderMapOverlay(); } };
 
 // PWA Service Worker Kaydı
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
@@ -1038,6 +1149,7 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").ca
 // Başlat
 refreshFavUI();
 loadForecast();
+loadVerification();
 </script>
 </body>
 </html>
