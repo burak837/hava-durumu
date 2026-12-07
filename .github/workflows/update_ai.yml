@@ -30,6 +30,6 @@ jobs:
         run: |
           git config user.name "Aydin AI Bot"
           git config user.email "bot@users.noreply.github.com"
-          git add aydin_ai.json
+          git add aydin_ai.json aydin_ai_prev.json verification.json
           git diff --staged --quiet || git commit -m "Aydin AI tahmini guncellendi"
           git push
