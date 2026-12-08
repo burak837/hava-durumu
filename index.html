@@ -61,6 +61,23 @@
     .card-title { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
     .card-val { font-size: 19px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+    /* 3. & 6. Madde: Meteoroloji Özeti ve Konfor İndeksleri */
+    .briefing-box {
+      background: linear-gradient(135deg, #1e293b 0%, #172554 100%);
+      border: 1px solid var(--border); border-radius: 12px; padding: 11px 14px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .briefing-text { font-size: 13px; color: #e2e8f0; line-height: 1.45; }
+    .briefing-text strong { color: var(--accent); }
+    .comfort-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .comfort-pill {
+      background: rgba(15, 23, 42, 0.72); border: 1px solid var(--border);
+      border-radius: 8px; padding: 4px 10px; font-size: 12px; font-weight: 600; color: #e2e8f0;
+    }
+    .score-good { border-color: #22c55e; color: #86efac; }
+    .score-mid { border-color: #eab308; color: #fde047; }
+    .score-bad { border-color: #ef4444; color: #fca5a5; }
+
     /* Tabs */
     .tabs-bar { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
     .tab-btn {
@@ -217,6 +234,16 @@
       <div class="card"><div class="card-title">Basınç / Nem</div><div class="card-val" id="cPres">--</div></div>
     </section>
 
+    <!-- 3. & 6. Madde: Meteoroloji Özeti ve Konfor İndeksleri -->
+    <section class="briefing-box">
+      <div class="briefing-text" id="briefingText"><strong>📋 Gün Özeti:</strong> Veriler analiz ediliyor...</div>
+      <div class="comfort-row" id="comfortRow">
+        <span class="comfort-pill" id="idxFeel">🌡️ Hissedilen: --</span>
+        <span class="comfort-pill" id="idxComfort">💧 Konfor: --</span>
+        <span class="comfort-pill" id="idxOutdoor">🚶 Dış Mekan Skoru: --</span>
+      </div>
+    </section>
+
     <!-- PC Sekme Çubuğu -->
     <nav class="tabs-bar" id="pcTabs">
       <button class="tab-btn active" data-tab="tabHourlyChart">Saatlik Grafik</button>
@@ -350,9 +377,23 @@ const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 const ENSEMBLE_URL = "https://ensemble-api.open-meteo.com/v1/ensemble";
 const AYLAR = ["", "Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
 const MAP_CACHE_MS = 30 * 60 * 1000;
-const DATA_CACHE_MS = 25 * 60 * 1000; // 1. Madde: 25 dk kalıcı önbellek
+const DATA_CACHE_MS = 25 * 60 * 1000;
 const AYDIN_COORD = { lat: 37.8444, lon: 27.8458 };
 const FALLBACK_MODEL = "ECMWF IFS (9 km)";
+
+// 4. Madde: Ortak ECharts Araç Çubuğu ve Yakınlaştırma
+const CHART_TOOLBOX = {
+  right: 8, top: 0,
+  iconStyle: { borderColor: "#94a3b8" },
+  emphasis: { iconStyle: { borderColor: "#38bdf8" } },
+  feature: {
+    saveAsImage: { title: "PNG İndir", backgroundColor: "#0f172a", pixelRatio: 2 }
+  }
+};
+const CHART_ZOOM_SLIDER = [
+  { type: "inside" },
+  { type: "slider", height: 18, bottom: 4, borderColor: "#334155", backgroundColor: "#0f172a", fillerColor: "rgba(56,189,248,0.2)", textStyle: { color: "#94a3b8", fontSize: 10 } }
+];
 
 const MODELS = {
   "Aydın AI (Super-Ensemble)": { url: "./aydin_ai.json", isLocalAI: true, days: 10, color: "#a855f7", short: "AydınAI" },
@@ -400,7 +441,7 @@ const WMO = {
   81:"🌧️ Sağanak", 82:"⛈️ Şiddetli Sağanak", 85:"🌨️ Kar Sağanağı", 86:"❄️ Yoğun Kar", 95:"⛈️ Gök Gürültülü"
 };
 
-// --- 1. MADDE: KALICI ÖNBELLEK (LocalStorage TTL) ---
+// Kalıcı Önbellek (LocalStorage TTL)
 function getCache(key, ttl = DATA_CACHE_MS) {
   try {
     const raw = localStorage.getItem("wx_cache_" + key);
@@ -423,7 +464,7 @@ function setCache(key, data) {
   }
 }
 
-// --- 2. MADDE: KONUM-MODEL KORUMASI ---
+// Konum-Model Koruması
 let toastTimer = null;
 function showToast(msg) {
   const el = document.getElementById("toastMsg");
@@ -438,8 +479,7 @@ function isNearAydin(lat, lon) {
 }
 
 function checkLocationModelGuard() {
-  const near = isNearAydin(currentLoc.lat, currentLoc.lon);
-  if (!near && MODELS[currentModel]?.isLocalAI) {
+  if (!isNearAydin(currentLoc.lat, currentLoc.lon) && MODELS[currentModel]?.isLocalAI) {
     currentModel = FALLBACK_MODEL;
     modelSelect.value = currentModel;
     showToast("Aydın dışı konum seçildi → ECMWF IFS (9 km) modeline geçildi.");
@@ -485,6 +525,92 @@ function calcSunTimes(lat, lon, date = new Date()) {
     return `${String(mm === 60 ? (hh + 1) % 24 : hh).padStart(2, "0")}:${String(mm === 60 ? 0 : mm).padStart(2, "0")}`;
   };
   return `🌅 ${fmt(solarNoon - H)} / 🌇 ${fmt(solarNoon + H)}`;
+}
+
+// --- 6. MADDE: KONFOR & DIŞ MEKAN İNDEKSLERİ ---
+function updateComfortIndices(h, idx) {
+  const t = h.temperature_2m?.[idx];
+  const rh = h.relative_humidity_2m?.[idx] ?? 55;
+  const w = h.wind_speed_10m?.[idx] ?? 0;
+  const p = h.precipitation?.[idx] ?? 0;
+
+  // 1. Hissedilen Sıcaklık (API'de yoksa rüzgar/nem formülüyle hesapla)
+  let feel = h.apparent_temperature?.[idx];
+  if (feel == null && t != null) {
+    if (t <= 10 && w >= 5) {
+      feel = 13.12 + 0.6215 * t - 11.37 * Math.pow(w, 0.16) + 0.3965 * t * Math.pow(w, 0.16);
+    } else {
+      const e = (rh / 100) * 6.105 * Math.exp((17.27 * t) / (237.7 + t));
+      feel = t + 0.33 * e - 0.7 * (w / 3.6) - 4.0;
+    }
+    feel = +feel.toFixed(1);
+  }
+  document.getElementById("idxFeel").textContent = `🌡️ Hissedilen: ${feel != null ? feel + " °C" : "--"}`;
+
+  // 2. Çiy Noktası Konforu (Bunaltıcılık)
+  let dp = h.dew_point_2m?.[idx];
+  if (dp == null && t != null) dp = +(t - (100 - rh) / 5).toFixed(1);
+  let comfLabel = "--";
+  if (dp != null) {
+    if (dp < 8) comfLabel = `Kuru / Serin (Çiy ${dp}°)`;
+    else if (dp < 16) comfLabel = `Ferah (Çiy ${dp}°)`;
+    else if (dp < 20) comfLabel = `Nemli (Çiy ${dp}°)`;
+    else comfLabel = `Bunaltıcı (Çiy ${dp}°)`;
+  }
+  document.getElementById("idxComfort").textContent = `💧 Konfor: ${comfLabel}`;
+
+  // 3. Dış Mekan / Yürüyüş Uygunluk Skoru (0 - 100)
+  let score = 100;
+  if (t != null) {
+    if (t < 12) score -= Math.min(40, (12 - t) * 2.8);
+    if (t > 26) score -= Math.min(45, (t - 26) * 3.5);
+  }
+  if (p > 0.1) score -= Math.min(50, 20 + p * 12);
+  if (w > 20) score -= Math.min(30, (w - 20) * 1.1);
+  if (t != null && t > 22 && rh > 75) score -= 12;
+  score = Math.max(0, Math.min(100, Math.round(score)));
+
+  const outEl = document.getElementById("idxOutdoor");
+  outEl.className = "comfort-pill " + (score >= 75 ? "score-good" : score >= 45 ? "score-mid" : "score-bad");
+  const tag = score >= 75 ? "İdeal" : score >= 45 ? "Orta" : "Zorlu";
+  outEl.textContent = `🚶 Dış Mekan Skoru: ${score}/100 (${tag})`;
+}
+
+// --- 3. MADDE: SIFIR KOTALI METEOROLOJİ ÖZETİ ---
+function updateDailyBriefing(h, idxs, dayStr) {
+  const temps = idxs.map(i => ({ t: h.temperature_2m?.[i], hr: h.time[i].slice(11, 16) })).filter(x => x.t != null);
+  const rainHrs = idxs.filter(i => (h.precipitation?.[i] || 0) >= 0.2);
+  const rainSum = idxs.reduce((s, i) => s + (h.precipitation?.[i] || 0), 0);
+  const winds = idxs.map(i => ({ w: h.wind_speed_10m?.[i] || 0, d: h.wind_direction_10m?.[i], hr: h.time[i].slice(11, 16) }));
+  const maxW = winds.reduce((a, b) => (b.w > a.w ? b : a), { w: 0 });
+  const clouds = idxs.map(i => h.cloud_cover?.[i]).filter(v => v != null);
+  const avgCloud = clouds.length ? clouds.reduce((a, b) => a + b, 0) / clouds.length : null;
+
+  const dt = new Date(dayStr + "T00:00:00");
+  const dayLbl = `${dt.getDate()} ${AYLAR[dt.getMonth() + 1]}`;
+  const parts = [];
+
+  if (temps.length) {
+    const tMax = temps.reduce((a, b) => (b.t > a.t ? b : a));
+    const tMin = temps.reduce((a, b) => (b.t < a.t ? b : a));
+    parts.push(`Sıcaklık ${tMin.t}°C ile ${tMax.t}°C (zirve ${tMax.hr}) arasında seyredecek`);
+  }
+
+  if (rainSum >= 0.3 && rainHrs.length) {
+    const firstHr = h.time[rainHrs[0]].slice(11, 16);
+    const lastHr = h.time[rainHrs[rainHrs.length - 1]].slice(11, 16);
+    const span = firstHr === lastHr ? `${firstHr} civarı` : `${firstHr}–${lastHr} arası`;
+    parts.push(`${span} toplam ${rainSum.toFixed(1)} mm yağış bekleniyor`);
+  } else if (avgCloud != null) {
+    parts.push(avgCloud < 25 ? "gün boyu açık ve yağışsız" : avgCloud < 65 ? "parçalı bulutlu ve yağışsız" : "çok bulutlu ancak belirgin yağış yok");
+  }
+
+  if (maxW.w >= 25) {
+    const dirTxt = formatWindDir(maxW.d);
+    parts.push(`rüzgar ${maxW.hr} civarı ${Math.round(maxW.w)} km/s ${dirTxt} hızına çıkacak`);
+  }
+
+  document.getElementById("briefingText").innerHTML = `<strong>📋 ${dayLbl} Özeti:</strong> ${parts.join("; ")}.`;
 }
 
 // Durum Yönetimi
@@ -769,6 +895,9 @@ function updateUI() {
   const hm = h.relative_humidity_2m?.[idx] != null ? `${h.relative_humidity_2m[idx]}%` : "-";
   document.getElementById("cPres").textContent = `${pr} | ${hm}`;
 
+  // 6. Madde: Konfor İndekslerini Hesapla
+  updateComfortIndices(h, idx);
+
   availableVars = new Set(Object.keys(PARAM_META).filter(k => Array.isArray(h[k]) && h[k].some(v => v != null)));
   const reqs = {
     upper_850_500: ["temperature_850hPa", "geopotential_height_500hPa"],
@@ -824,6 +953,9 @@ function selectDay(dayStr) {
   const h = lastData.hourly;
   const idxs = h.time.map((t, i) => t.startsWith(dayStr) ? i : -1).filter(i => i >= 0);
 
+  // 3. Madde: Seçili Gün İçin Meteoroloji Özeti
+  updateDailyBriefing(h, idxs, dayStr);
+
   const temps = idxs.map(i => h.temperature_2m?.[i]).filter(v => v != null);
   const rainSum = idxs.reduce((s, i) => s + (h.precipitation?.[i] || 0), 0);
   const snowSum = idxs.reduce((s, i) => s + (h.snowfall?.[i] || 0), 0);
@@ -855,9 +987,11 @@ function selectDay(dayStr) {
 
   charts.hourly.setOption({
     backgroundColor: "transparent",
+    toolbox: CHART_TOOLBOX,
+    dataZoom: [{ type: "inside" }],
     tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#38bdf8", textStyle: { color: "#f8fafc" } },
-    legend: { textStyle: { color: "#cbd5e1", fontSize: 11 }, top: 0 },
-    grid: { left: 42, right: 42, top: 32, bottom: 28 },
+    legend: { textStyle: { color: "#cbd5e1", fontSize: 11 }, top: 0, right: 36 },
+    grid: { left: 42, right: 42, top: 34, bottom: 28 },
     xAxis: { type: "category", data: idxs.map(i => h.time[i].slice(11, 16)), axisLabel: { color: "#94a3b8" } },
     yAxis: [
       { type: "value", name: "°C", nameTextStyle: { color: "#f97316" }, axisLabel: { color: "#f97316" }, splitLine: { lineStyle: { color: "#334155", type: "dashed" } } },
@@ -915,19 +1049,21 @@ function drawUpperChart() {
     addS(k, 0, ["precipitation","snowfall","cape"].includes(k) ? "bar" : "line", k === "geopotential_height_500hPa" ? 0.1 : 1);
   }
 
-  document.getElementById("upperSummary").textContent = `Aktif Çıktı: ${availableVars.size} parametre`;
+  document.getElementById("upperSummary").textContent = `Aktif Çıktı: ${availableVars.size} parametre (Yakınlaştırmak için alttaki çubuğu kaydırın)`;
   charts.upper.setOption({
     backgroundColor: "transparent",
+    toolbox: CHART_TOOLBOX,
+    dataZoom: CHART_ZOOM_SLIDER,
     tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#38bdf8", textStyle: { color: "#f8fafc" } },
-    legend: { textStyle: { color: "#cbd5e1" }, top: 0 },
-    grid: { left: 48, right: 48, top: 32, bottom: 28 },
+    legend: { textStyle: { color: "#cbd5e1" }, top: 0, right: 36 },
+    grid: { left: 48, right: 48, top: 34, bottom: 48 },
     xAxis: { type: "category", data: xData, axisLabel: { color: "#94a3b8" } },
     yAxis: yAxis.length ? yAxis : [{ type: "value" }],
     series
   }, true);
 }
 
-// Model Karşılaştırma (Aydın dışındaysa Aydın AI hariç tutulur)
+// Model Karşılaştırma
 document.getElementById("cmpBtn").onclick = async () => {
   const st = document.getElementById("cmpStatus");
   const near = isNearAydin(currentLoc.lat, currentLoc.lon);
@@ -968,16 +1104,18 @@ function drawCompareChart() {
 
   charts.compare.setOption({
     backgroundColor: "transparent",
+    toolbox: CHART_TOOLBOX,
+    dataZoom: CHART_ZOOM_SLIDER,
     tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#38bdf8", textStyle: { color: "#f8fafc" } },
-    legend: { textStyle: { color: "#cbd5e1", fontSize: 11 }, top: 0 },
-    grid: { left: 42, right: 20, top: 34, bottom: 28 },
+    legend: { textStyle: { color: "#cbd5e1", fontSize: 11 }, top: 0, right: 36 },
+    grid: { left: 42, right: 20, top: 36, bottom: 48 },
     xAxis: { type: "category", data: allDays.map(d => `${parseInt(d.slice(8,10))} ${AYLAR[parseInt(d.slice(5,7))]}`), axisLabel: { color: "#94a3b8" } },
     yAxis: { type: "value", axisLabel: { color: "#cbd5e1" }, splitLine: { lineStyle: { color: "#334155", type: "dashed" } } },
     series
   }, true);
 }
 
-// Ensemble (Spagetti - Önbellek Destekli)
+// Ensemble (Spagetti - Önbellek + Zoom)
 document.getElementById("ensBtn").onclick = async () => {
   const name = ensModelSelect.value, cfg = ENS_MODELS[name];
   const ensKey = `ens_${cfg.slug}_${currentLoc.lat.toFixed(2)}_${currentLoc.lon.toFixed(2)}`;
@@ -1014,8 +1152,10 @@ function drawEnsembleChart() {
   if (mode === "precip") {
     charts.ensemble.setOption({
       backgroundColor: "transparent",
+      toolbox: CHART_TOOLBOX,
+      dataZoom: CHART_ZOOM_SLIDER,
       tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#38bdf8", textStyle: { color: "#f8fafc" } },
-      grid: { left: 45, right: 20, top: 20, bottom: 28 },
+      grid: { left: 45, right: 20, top: 28, bottom: 48 },
       xAxis: { type: "category", data: xData, axisLabel: { color: "#94a3b8" } },
       yAxis: { type: "value", max: 100, name: "%", axisLabel: { color: "#38bdf8" }, splitLine: { lineStyle: { color: "#334155", type: "dashed" } } },
       series: [{ name: "Yağış Olasılığı (%)", type: "bar", data: probs, itemStyle: { color: "rgba(56,189,248,0.6)" } }]
@@ -1039,12 +1179,14 @@ function drawEnsembleChart() {
 
   charts.ensemble.setOption({
     backgroundColor: "transparent",
+    toolbox: CHART_TOOLBOX,
+    dataZoom: CHART_ZOOM_SLIDER,
     tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#38bdf8", textStyle: { color: "#f8fafc" }, formatter: (ps) => {
       const meanP = ps.find(p => p.seriesName.startsWith("Ortalama"));
       const rainP = ps.find(p => p.seriesName.startsWith("Yağış"));
       return `${ps[0].axisValue}<br/>Ortalama: <b>${meanP?.value ?? "-"} °C</b><br/>Yağış Olasılığı: <b>%${rainP?.value ?? 0}</b>`;
     }},
-    grid: { left: 45, right: 45, top: 20, bottom: 28 },
+    grid: { left: 45, right: 45, top: 28, bottom: 48 },
     xAxis: { type: "category", data: xData, axisLabel: { color: "#94a3b8" } },
     yAxis: [
       { type: "value", name: "°C", axisLabel: { color }, splitLine: { lineStyle: { color: "#334155", type: "dashed" } } },
@@ -1243,7 +1385,7 @@ document.getElementById("mapSlider").oninput = (e) => { stopMapPlay(); mapFrameI
 document.getElementById("mapPrev").onclick = () => { stopMapPlay(); if (mapFrameIdx > 0) { mapFrameIdx--; document.getElementById("mapSlider").value = mapFrameIdx; renderMapOverlay(); } };
 document.getElementById("mapNext").onclick = () => { stopMapPlay(); if (mapGrid && mapFrameIdx < mapGrid.times.length - 1) { mapFrameIdx++; document.getElementById("mapSlider").value = mapFrameIdx; renderMapOverlay(); } };
 
-// --- 7. MADDE: PWA OTOMATİK GÜNCELLEME BİLDİRİMİ ---
+// PWA Otomatik Güncelleme Bildirimi
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js").then(reg => {
     const showUpdate = (worker) => {
