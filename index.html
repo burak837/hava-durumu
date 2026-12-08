@@ -124,6 +124,21 @@
     .slider-row { display: flex; align-items: center; gap: 8px; }
     .slider-row input[type="range"] { flex: 1; padding: 0; }
 
+    /* Toast & PWA Update Banner */
+    .toast-msg {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.95); border: 1px solid var(--accent); color: #f8fafc;
+      padding: 10px 16px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
+      z-index: 1100; display: none; box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    }
+    .update-banner {
+      position: fixed; bottom: 18px; right: 18px; z-index: 1200;
+      background: #1e293b; border: 1px solid #38bdf8; border-radius: 10px;
+      padding: 10px 14px; display: none; align-items: center; gap: 10px;
+      font-size: 12.5px; box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    }
+    .update-banner button { width: auto; padding: 6px 12px; font-size: 12px; background: #0ea5e9; }
+
     /* Mobile Responsive */
     .mobile-nav { display: none; }
     @media (max-width: 900px) {
@@ -133,6 +148,8 @@
       .cards-grid { grid-template-columns: repeat(2, 1fr); }
       .cards-grid .card:first-child { grid-column: span 2; }
       .tabs-bar { display: none; }
+      .toast-msg { bottom: 72px; width: 90%; text-align: center; }
+      .update-banner { bottom: 70px; right: 12px; left: 12px; justify-content: space-between; }
       .mobile-nav {
         display: flex; position: fixed; bottom: 0; left: 0; right: 0; height: 58px;
         background: var(--panel); border-top: 1px solid var(--border); z-index: 999;
@@ -311,6 +328,13 @@
     </section>
   </main>
 
+  <!-- BİLDİRİMLER -->
+  <div class="toast-msg" id="toastMsg"></div>
+  <div class="update-banner" id="updateBanner">
+    <span>✨ Yeni uygulama sürümü hazır!</span>
+    <button id="updateNowBtn">Güncelle</button>
+  </div>
+
   <!-- MOBİL ALT MENÜ -->
   <nav class="mobile-nav" id="mobileTabs">
     <button class="active" data-tab="tabHourlyChart">📈<span>Grafik</span></button>
@@ -326,6 +350,9 @@ const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 const ENSEMBLE_URL = "https://ensemble-api.open-meteo.com/v1/ensemble";
 const AYLAR = ["", "Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
 const MAP_CACHE_MS = 30 * 60 * 1000;
+const DATA_CACHE_MS = 25 * 60 * 1000; // 1. Madde: 25 dk kalıcı önbellek
+const AYDIN_COORD = { lat: 37.8444, lon: 27.8458 };
+const FALLBACK_MODEL = "ECMWF IFS (9 km)";
 
 const MODELS = {
   "Aydın AI (Super-Ensemble)": { url: "./aydin_ai.json", isLocalAI: true, days: 10, color: "#a855f7", short: "AydınAI" },
@@ -373,6 +400,52 @@ const WMO = {
   81:"🌧️ Sağanak", 82:"⛈️ Şiddetli Sağanak", 85:"🌨️ Kar Sağanağı", 86:"❄️ Yoğun Kar", 95:"⛈️ Gök Gürültülü"
 };
 
+// --- 1. MADDE: KALICI ÖNBELLEK (LocalStorage TTL) ---
+function getCache(key, ttl = DATA_CACHE_MS) {
+  try {
+    const raw = localStorage.getItem("wx_cache_" + key);
+    if (!raw) return null;
+    const item = JSON.parse(raw);
+    if (Date.now() - item.ts > ttl) {
+      localStorage.removeItem("wx_cache_" + key);
+      return null;
+    }
+    return item.data;
+  } catch { return null; }
+}
+
+function setCache(key, data) {
+  try {
+    localStorage.setItem("wx_cache_" + key, JSON.stringify({ ts: Date.now(), data }));
+  } catch {
+    Object.keys(localStorage).filter(k => k.startsWith("wx_cache_")).forEach(k => localStorage.removeItem(k));
+    try { localStorage.setItem("wx_cache_" + key, JSON.stringify({ ts: Date.now(), data })); } catch {}
+  }
+}
+
+// --- 2. MADDE: KONUM-MODEL KORUMASI ---
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById("toastMsg");
+  el.textContent = msg;
+  el.style.display = "block";
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.style.display = "none"; }, 3500);
+}
+
+function isNearAydin(lat, lon) {
+  return Math.hypot(lat - AYDIN_COORD.lat, lon - AYDIN_COORD.lon) < 0.35;
+}
+
+function checkLocationModelGuard() {
+  const near = isNearAydin(currentLoc.lat, currentLoc.lon);
+  if (!near && MODELS[currentModel]?.isLocalAI) {
+    currentModel = FALLBACK_MODEL;
+    modelSelect.value = currentModel;
+    showToast("Aydın dışı konum seçildi → ECMWF IFS (9 km) modeline geçildi.");
+  }
+}
+
 function describeWeather(code, precip, temp, isDaily=false) {
   const p = Number(precip || 0);
   if (code != null) {
@@ -387,7 +460,6 @@ function describeWeather(code, precip, temp, isDaily=false) {
   return "⛅ Yağışsız";
 }
 
-// Rüzgar yön oku ve pusula etiketi (Meteorolojik açı: estiği yön)
 function formatWindDir(deg) {
   if (deg == null || isNaN(deg)) return "";
   const arrows = ["↓", "↙", "←", "↖", "↑", "↗", "→", "↘"];
@@ -396,7 +468,6 @@ function formatWindDir(deg) {
   return `${arrows[idx]} ${labels[idx]}`;
 }
 
-// Konum için Gün Doğumu & Batımı Hesaplayıcı (API gerektirmez)
 function calcSunTimes(lat, lon, date = new Date()) {
   const rad = Math.PI / 180;
   const dayOfYear = Math.floor((date - new Date(date.getFullYear(), 0, 0)) / 86400000);
@@ -452,6 +523,8 @@ map.on("click", async (e) => {
   currentLoc = { name: `Konum (${lat.toFixed(3)}, ${lng.toFixed(3)})`, lat, lon: lng };
   locMarker.setLatLng([lat, lng]);
   document.getElementById("locTitle").textContent = currentLoc.name;
+  compareData = {}; ensembleData = null;
+  checkLocationModelGuard();
   refreshFavUI();
   loadForecast();
   try {
@@ -470,7 +543,14 @@ map.on("click", async (e) => {
 // UI Başlatma
 const modelSelect = document.getElementById("modelSelect");
 Object.keys(MODELS).forEach(m => modelSelect.add(new Option(m, m)));
-modelSelect.onchange = () => { stopMapPlay(); currentModel = modelSelect.value; loadForecast(); };
+modelSelect.onchange = () => {
+  stopMapPlay();
+  currentModel = modelSelect.value;
+  if (MODELS[currentModel]?.isLocalAI && !isNearAydin(currentLoc.lat, currentLoc.lon)) {
+    showToast("Not: Aydın AI sadece Aydın (Efeler) verisi üretir.");
+  }
+  loadForecast();
+};
 
 const ensModelSelect = document.getElementById("ensModelSelect");
 Object.keys(ENS_MODELS).forEach(m => ensModelSelect.add(new Option(m, m)));
@@ -505,6 +585,7 @@ document.getElementById("favSelect").onchange = (e) => {
     locMarker.setLatLng([currentLoc.lat, currentLoc.lon]);
     document.getElementById("locTitle").textContent = currentLoc.name;
     compareData = {}; ensembleData = null;
+    checkLocationModelGuard();
     refreshFavUI(); loadForecast();
   }
 };
@@ -531,12 +612,13 @@ async function doSearch() {
     locMarker.setLatLng([currentLoc.lat, currentLoc.lon]);
     document.getElementById("locTitle").textContent = currentLoc.name;
     compareData = {}; ensembleData = null;
+    checkLocationModelGuard();
     refreshFavUI(); loadForecast();
   } catch { alert("Arama hatası."); }
 }
 document.getElementById("searchBtn").onclick = doSearch;
 document.getElementById("searchInput").addEventListener("keydown", e => { if (e.key === "Enter") doSearch(); });
-document.getElementById("refreshBtn").onclick = () => { loadForecast(); loadVerification(); };
+document.getElementById("refreshBtn").onclick = () => { loadForecast(true); loadVerification(); };
 
 // 7 Günlük Doğrulama Tablosunu Yükle
 async function loadVerification() {
@@ -573,12 +655,18 @@ async function fetchMeta(url) {
   } catch { return "Run bilgisi alınamadı"; }
 }
 
-// Ana Tahmin Çekme
-async function fetchModelData(cfg) {
+// Ana Tahmin Çekme (Önbellek Destekli)
+async function fetchModelData(cfg, force = false) {
   if (cfg.isLocalAI) {
     const res = await fetch(`${cfg.url}?t=${Date.now()}`);
     if (!res.ok) throw new Error("aydin_ai.json yüklenemedi");
     return await res.json();
+  }
+
+  const cacheKey = `fc_${cfg.slug}_${currentLoc.lat.toFixed(2)}_${currentLoc.lon.toFixed(2)}`;
+  if (!force) {
+    const cached = getCache(cacheKey);
+    if (cached) return { ...cached, _fromCache: true };
   }
 
   const tiers = cfg.ens ? [
@@ -637,14 +725,15 @@ async function fetchModelData(cfg) {
     });
     data.daily = { time: dTime, temperature_2m_max: dMax, temperature_2m_min: dMin, precipitation_sum: dRain, snowfall_sum: dSnow, weather_code: dCode };
   }
+  setCache(cacheKey, data);
   return data;
 }
 
-async function loadForecast() {
+async function loadForecast(force = false) {
   document.getElementById("runInfo").textContent = "Veri çekiliyor...";
   const cfg = MODELS[currentModel];
   try {
-    const data = await fetchModelData(cfg);
+    const data = await fetchModelData(cfg, force);
     if (cfg.isLocalAI) {
       prevAiData = await fetch(`./aydin_ai_prev.json?t=${Date.now()}`).then(r => r.ok ? r.json() : null).catch(() => null);
     } else {
@@ -653,8 +742,9 @@ async function loadForecast() {
     const meta = cfg.isLocalAI
       ? `Güncelleme: ${data.updated_utc || "Bilinmiyor"}`
       : await fetchMeta(cfg.meta);
+    const srcTag = cfg.isLocalAI ? "" : (data._fromCache ? " • ⚡ Önbellek" : " • 🌐 Canlı");
     lastData = data;
-    document.getElementById("runInfo").textContent = meta;
+    document.getElementById("runInfo").textContent = meta + srcTag;
     const elev = data.elevation != null ? `${Math.round(data.elevation)} m` : "-- m";
     document.getElementById("elevInfo").textContent = `🏔️ Rakım: ${elev}`;
     document.getElementById("sunInfo").textContent = calcSunTimes(currentLoc.lat, currentLoc.lon);
@@ -752,7 +842,6 @@ function selectDay(dayStr) {
     { name: "Yağış (mm)", type: "bar", yAxisIndex: 1, data: idxs.map(i => h.precipitation?.[i] || 0), itemStyle: { color: "rgba(56,189,248,0.45)" } }
   ];
 
-  // Run-to-Run (Önceki AI çıktısı karşılaştırması)
   if (prevAiData?.hourly?.time) {
     const prevMap = Object.fromEntries(prevAiData.hourly.time.map((t, i) => [t, prevAiData.hourly.temperature_2m?.[i]]));
     const prevArr = idxs.map(i => prevMap[h.time[i]] ?? null);
@@ -838,11 +927,12 @@ function drawUpperChart() {
   }, true);
 }
 
-// Model Karşılaştırma
+// Model Karşılaştırma (Aydın dışındaysa Aydın AI hariç tutulur)
 document.getElementById("cmpBtn").onclick = async () => {
   const st = document.getElementById("cmpStatus");
-  st.textContent = "9 model paralel çekiliyor...";
-  const entries = Object.entries(MODELS);
+  const near = isNearAydin(currentLoc.lat, currentLoc.lon);
+  const entries = Object.entries(MODELS).filter(([, cfg]) => near || !cfg.isLocalAI);
+  st.textContent = `${entries.length} model paralel çekiliyor...`;
   const res = await Promise.allSettled(entries.map(([, cfg]) => fetchModelData(cfg)));
   compareData = {};
   res.forEach((r, i) => { if (r.status === "fulfilled" && r.value.daily) compareData[entries[i][0]] = r.value.daily; });
@@ -887,15 +977,25 @@ function drawCompareChart() {
   }, true);
 }
 
-// Ensemble (Spagetti)
+// Ensemble (Spagetti - Önbellek Destekli)
 document.getElementById("ensBtn").onclick = async () => {
   const name = ensModelSelect.value, cfg = ENS_MODELS[name];
+  const ensKey = `ens_${cfg.slug}_${currentLoc.lat.toFixed(2)}_${currentLoc.lon.toFixed(2)}`;
+  const cachedEns = getCache(ensKey);
+  if (cachedEns) {
+    ensembleData = cachedEns.data;
+    document.getElementById("ensStatus").textContent = `${cachedEns.meta} • ⚡ Önbellek`;
+    drawEnsembleChart();
+    return;
+  }
+
   document.getElementById("ensStatus").textContent = `${name} yükleniyor...`;
   try {
     const u = `${ENSEMBLE_URL}?latitude=${currentLoc.lat}&longitude=${currentLoc.lon}&timezone=auto&forecast_days=${cfg.days}&models=${cfg.slug}&hourly=temperature_2m,temperature_850hPa,precipitation`;
     const [res, meta] = await Promise.all([fetch(u), fetchMeta(cfg.meta)]);
     ensembleData = await res.json();
-    document.getElementById("ensStatus").textContent = meta;
+    setCache(ensKey, { data: ensembleData, meta });
+    document.getElementById("ensStatus").textContent = `${meta} • 🌐 Canlı`;
     drawEnsembleChart();
   } catch { document.getElementById("ensStatus").textContent = "Ensemble verisi alınamadı."; }
 };
@@ -1143,11 +1243,31 @@ document.getElementById("mapSlider").oninput = (e) => { stopMapPlay(); mapFrameI
 document.getElementById("mapPrev").onclick = () => { stopMapPlay(); if (mapFrameIdx > 0) { mapFrameIdx--; document.getElementById("mapSlider").value = mapFrameIdx; renderMapOverlay(); } };
 document.getElementById("mapNext").onclick = () => { stopMapPlay(); if (mapGrid && mapFrameIdx < mapGrid.times.length - 1) { mapFrameIdx++; document.getElementById("mapSlider").value = mapFrameIdx; renderMapOverlay(); } };
 
-// PWA Service Worker Kaydı
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
+// --- 7. MADDE: PWA OTOMATİK GÜNCELLEME BİLDİRİMİ ---
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").then(reg => {
+    const showUpdate = (worker) => {
+      const banner = document.getElementById("updateBanner");
+      banner.style.display = "flex";
+      document.getElementById("updateNowBtn").onclick = () => {
+        if (worker) worker.postMessage({ type: "SKIP_WAITING" });
+        window.location.reload();
+      };
+    };
+    if (reg.waiting) showUpdate(reg.waiting);
+    reg.addEventListener("updatefound", () => {
+      const nw = reg.installing;
+      if (!nw) return;
+      nw.addEventListener("statechange", () => {
+        if (nw.state === "installed" && navigator.serviceWorker.controller) showUpdate(nw);
+      });
+    });
+  }).catch(() => {});
+}
 
 // Başlat
 refreshFavUI();
+checkLocationModelGuard();
 loadForecast();
 loadVerification();
 </script>
