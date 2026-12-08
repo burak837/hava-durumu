@@ -61,7 +61,7 @@
     .card-title { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
     .card-val { font-size: 19px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-    /* 3. & 6. Madde: Meteoroloji Özeti ve Konfor İndeksleri */
+    /* Meteoroloji Özeti ve Konfor İndeksleri */
     .briefing-box {
       background: linear-gradient(135deg, #1e293b 0%, #172554 100%);
       border: 1px solid var(--border); border-radius: 12px; padding: 11px 14px;
@@ -234,7 +234,7 @@
       <div class="card"><div class="card-title">Basınç / Nem</div><div class="card-val" id="cPres">--</div></div>
     </section>
 
-    <!-- 3. & 6. Madde: Meteoroloji Özeti ve Konfor İndeksleri -->
+    <!-- Meteoroloji Özeti ve Konfor İndeksleri -->
     <section class="briefing-box">
       <div class="briefing-text" id="briefingText"><strong>📋 Gün Özeti:</strong> Veriler analiz ediliyor...</div>
       <div class="comfort-row" id="comfortRow">
@@ -319,7 +319,7 @@
       <div class="chart-box" id="ensembleChart"></div>
     </section>
 
-    <!-- 6. Harita -->
+    <!-- 6. Harita & Canlı Radar -->
     <section class="tab-panel" id="tabMap">
       <div class="toolbar">
         <select id="mapMetric">
@@ -329,6 +329,7 @@
           <option value="snowfall">Kar (cm/3s)</option>
         </select>
         <button id="drawMapBtn" class="btn-teal">Haritayı Çiz (Seçili Model)</button>
+        <button id="radarBtn" class="btn-purple">📡 Canlı Radar</button>
         <span class="status-text" id="mapStatus">Haritaya tıklayarak konum da seçebilirsiniz.</span>
       </div>
       <div class="map-wrapper">
@@ -381,7 +382,7 @@ const DATA_CACHE_MS = 25 * 60 * 1000;
 const AYDIN_COORD = { lat: 37.8444, lon: 27.8458 };
 const FALLBACK_MODEL = "ECMWF IFS (9 km)";
 
-// 4. Madde: Ortak ECharts Araç Çubuğu ve Yakınlaştırma
+// ECharts Araç Çubuğu (PNG İndir) ve Yakınlaştırma
 const CHART_TOOLBOX = {
   right: 8, top: 0,
   iconStyle: { borderColor: "#94a3b8" },
@@ -527,14 +528,13 @@ function calcSunTimes(lat, lon, date = new Date()) {
   return `🌅 ${fmt(solarNoon - H)} / 🌇 ${fmt(solarNoon + H)}`;
 }
 
-// --- 6. MADDE: KONFOR & DIŞ MEKAN İNDEKSLERİ ---
+// Konfor & Dış Mekan İndeksleri
 function updateComfortIndices(h, idx) {
   const t = h.temperature_2m?.[idx];
   const rh = h.relative_humidity_2m?.[idx] ?? 55;
   const w = h.wind_speed_10m?.[idx] ?? 0;
   const p = h.precipitation?.[idx] ?? 0;
 
-  // 1. Hissedilen Sıcaklık (API'de yoksa rüzgar/nem formülüyle hesapla)
   let feel = h.apparent_temperature?.[idx];
   if (feel == null && t != null) {
     if (t <= 10 && w >= 5) {
@@ -547,7 +547,6 @@ function updateComfortIndices(h, idx) {
   }
   document.getElementById("idxFeel").textContent = `🌡️ Hissedilen: ${feel != null ? feel + " °C" : "--"}`;
 
-  // 2. Çiy Noktası Konforu (Bunaltıcılık)
   let dp = h.dew_point_2m?.[idx];
   if (dp == null && t != null) dp = +(t - (100 - rh) / 5).toFixed(1);
   let comfLabel = "--";
@@ -559,7 +558,6 @@ function updateComfortIndices(h, idx) {
   }
   document.getElementById("idxComfort").textContent = `💧 Konfor: ${comfLabel}`;
 
-  // 3. Dış Mekan / Yürüyüş Uygunluk Skoru (0 - 100)
   let score = 100;
   if (t != null) {
     if (t < 12) score -= Math.min(40, (12 - t) * 2.8);
@@ -576,7 +574,7 @@ function updateComfortIndices(h, idx) {
   outEl.textContent = `🚶 Dış Mekan Skoru: ${score}/100 (${tag})`;
 }
 
-// --- 3. MADDE: SIFIR KOTALI METEOROLOJİ ÖZETİ ---
+// Sıfır Kotalı Meteoroloji Özeti
 function updateDailyBriefing(h, idxs, dayStr) {
   const temps = idxs.map(i => ({ t: h.temperature_2m?.[i], hr: h.time[i].slice(11, 16) })).filter(x => x.t != null);
   const rainHrs = idxs.filter(i => (h.precipitation?.[i] || 0) >= 0.2);
@@ -628,6 +626,10 @@ let mapGrid = null;
 let mapFrameIdx = 0;
 let mapPlayTimer = null;
 const mapCache = {};
+let mapMode = "model"; // "model" veya "radar"
+let radarFrames = [];
+let radarHost = "";
+let radarLayer = null;
 
 // ECharts örnekleri
 const charts = {
@@ -895,7 +897,6 @@ function updateUI() {
   const hm = h.relative_humidity_2m?.[idx] != null ? `${h.relative_humidity_2m[idx]}%` : "-";
   document.getElementById("cPres").textContent = `${pr} | ${hm}`;
 
-  // 6. Madde: Konfor İndekslerini Hesapla
   updateComfortIndices(h, idx);
 
   availableVars = new Set(Object.keys(PARAM_META).filter(k => Array.isArray(h[k]) && h[k].some(v => v != null)));
@@ -953,7 +954,6 @@ function selectDay(dayStr) {
   const h = lastData.hourly;
   const idxs = h.time.map((t, i) => t.startsWith(dayStr) ? i : -1).filter(i => i >= 0);
 
-  // 3. Madde: Seçili Gün İçin Meteoroloji Özeti
   updateDailyBriefing(h, idxs, dayStr);
 
   const temps = idxs.map(i => h.temperature_2m?.[i]).filter(v => v != null);
@@ -1196,7 +1196,7 @@ function drawEnsembleChart() {
   }, true);
 }
 
-// Harita (Bilinear Enterpolasyon + Önbellek + Oynat/Durdur)
+// Harita & Canlı RainViewer Radarı
 const LATS = Array.from({length: 11}, (_, i) => +(34 + i * 2).toFixed(1));
 const LONS = Array.from({length: 17}, (_, i) => +(14 + i * 2).toFixed(1));
 
@@ -1205,19 +1205,89 @@ function stopMapPlay() {
   document.getElementById("mapPlay").textContent = "▶";
 }
 
+function clearRadarLayer() {
+  if (radarLayer) { map.removeLayer(radarLayer); radarLayer = null; }
+  document.getElementById("radarBtn").textContent = "📡 Canlı Radar";
+}
+
+function renderActiveMapFrame() {
+  if (mapMode === "radar") renderRadarFrame();
+  else renderMapOverlay();
+}
+
+function renderRadarFrame() {
+  if (!radarFrames.length) return;
+  const f = radarFrames[mapFrameIdx];
+  const d = new Date(f.time * 1000);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const tag = f.isNowcast ? " (Tahmin)" : "";
+  document.getElementById("mapTimeLbl").textContent = `${hh}:${mm}${tag}`;
+
+  document.getElementById("mapLegend").style.display = "block";
+  document.getElementById("legendTitle").textContent = "Canlı Yağış Radarı (RainViewer)";
+  document.getElementById("legendBar").style.background = "linear-gradient(90deg, #38bdf8, #22c55e, #eab308, #ef4444, #d946ef)";
+  document.getElementById("legendLabels").innerHTML = ["Hafif", "Orta", "Kuvvetli", "Şiddetli", "Dolu"].map(l => `<span>${l}</span>`).join("");
+
+  if (radarLayer) map.removeLayer(radarLayer);
+  radarLayer = L.tileLayer(`${radarHost}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, {
+    opacity: 0.72,
+    zIndex: 10,
+    attribution: "RainViewer"
+  }).addTo(map);
+}
+
+document.getElementById("radarBtn").onclick = async () => {
+  stopMapPlay();
+  if (mapMode === "radar" && radarLayer) {
+    clearRadarLayer();
+    mapMode = "model";
+    document.getElementById("mapLegend").style.display = "none";
+    document.getElementById("mapStatus").textContent = "Canlı radar kapatıldı.";
+    document.getElementById("mapTimeLbl").textContent = "--";
+    return;
+  }
+
+  document.getElementById("mapStatus").textContent = "RainViewer canlı radar verisi çekiliyor...";
+  try {
+    const res = await fetch("https://api.rainviewer.com/public/weather-maps.json");
+    const j = await res.json();
+    radarHost = j.host || "https://tilecache.rainviewer.com";
+    const past = (j.radar?.past || []).map(x => ({ ...x, isNowcast: false }));
+    const nowcast = (j.radar?.nowcast || []).map(x => ({ ...x, isNowcast: true }));
+    radarFrames = [...past, ...nowcast];
+    if (!radarFrames.length) throw new Error("Radar karesi yok");
+
+    if (gridOverlay) { map.removeLayer(gridOverlay); gridOverlay = null; }
+    mapMode = "radar";
+    const sl = document.getElementById("mapSlider");
+    sl.max = radarFrames.length - 1;
+    mapFrameIdx = Math.max(0, past.length - 1);
+    sl.value = mapFrameIdx;
+    document.getElementById("radarBtn").textContent = "📡 Radarı Kapat";
+    document.getElementById("mapStatus").textContent = `Canlı radar hazır (${past.length} geçmiş${nowcast.length ? ` + ${nowcast.length} tahmin` : ""} karesi)`;
+    renderRadarFrame();
+  } catch {
+    document.getElementById("mapStatus").textContent = "RainViewer radar verisi alınamadı.";
+  }
+};
+
 document.getElementById("mapPlay").onclick = () => {
-  if (!mapGrid) return;
+  const total = mapMode === "radar" ? radarFrames.length : (mapGrid?.times?.length || 0);
+  if (!total) return;
   if (mapPlayTimer) { stopMapPlay(); return; }
   document.getElementById("mapPlay").textContent = "⏸";
   mapPlayTimer = setInterval(() => {
-    mapFrameIdx = (mapFrameIdx + 1) % mapGrid.times.length;
+    mapFrameIdx = (mapFrameIdx + 1) % total;
     document.getElementById("mapSlider").value = mapFrameIdx;
-    renderMapOverlay();
+    renderActiveMapFrame();
   }, 650);
 };
 
 document.getElementById("drawMapBtn").onclick = async () => {
   stopMapPlay();
+  clearRadarLayer();
+  mapMode = "model";
   const cfg = MODELS[currentModel];
   if (cfg.isLocalAI) {
     document.getElementById("mapStatus").textContent = "Aydın AI noktasal modeldir. Harita için başka bir model seçin.";
@@ -1380,10 +1450,14 @@ function renderMapOverlay() {
   gridOverlay = L.imageOverlay(canvas.toDataURL(), [[34, 14], [54, 46]], { opacity: 0.85 }).addTo(map);
 }
 
-document.getElementById("mapMetric").onchange = renderMapOverlay;
-document.getElementById("mapSlider").oninput = (e) => { stopMapPlay(); mapFrameIdx = +e.target.value; renderMapOverlay(); };
-document.getElementById("mapPrev").onclick = () => { stopMapPlay(); if (mapFrameIdx > 0) { mapFrameIdx--; document.getElementById("mapSlider").value = mapFrameIdx; renderMapOverlay(); } };
-document.getElementById("mapNext").onclick = () => { stopMapPlay(); if (mapGrid && mapFrameIdx < mapGrid.times.length - 1) { mapFrameIdx++; document.getElementById("mapSlider").value = mapFrameIdx; renderMapOverlay(); } };
+document.getElementById("mapMetric").onchange = () => { if (mapMode === "model") renderMapOverlay(); };
+document.getElementById("mapSlider").oninput = (e) => { stopMapPlay(); mapFrameIdx = +e.target.value; renderActiveMapFrame(); };
+document.getElementById("mapPrev").onclick = () => { stopMapPlay(); if (mapFrameIdx > 0) { mapFrameIdx--; document.getElementById("mapSlider").value = mapFrameIdx; renderActiveMapFrame(); } };
+document.getElementById("mapNext").onclick = () => {
+  stopMapPlay();
+  const total = mapMode === "radar" ? radarFrames.length : (mapGrid?.times?.length || 0);
+  if (total && mapFrameIdx < total - 1) { mapFrameIdx++; document.getElementById("mapSlider").value = mapFrameIdx; renderActiveMapFrame(); }
+};
 
 // PWA Otomatik Güncelleme Bildirimi
 if ("serviceWorker" in navigator) {
