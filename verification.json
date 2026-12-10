@@ -1,1 +1,1 @@
-{"period": "2026-12-02 / 2026-12-08", "updated_utc": "2026-12-10 03:07 UTC", "scores": [{"model": "Aydın AI v2", "mae": 0.54}, {"model": "ECMWF IFS", "mae": 0.7}, {"model": "GFS Seamless", "mae": 0.94}, {"model": "ICON Seamless", "mae": 1.38}]}
+{"period": "2026-12-02 / 2026-12-08", "updated_utc": "2026-12-10 22:50 UTC", "scores": [{"model": "Aydın AI v2", "mae": 0.54}, {"model": "ECMWF IFS", "mae": 0.7}, {"model": "GFS Seamless", "mae": 0.94}, {"model": "ICON Seamless", "mae": 1.38}]}
