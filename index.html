@@ -304,7 +304,7 @@
       <div class="chart-box" id="compareChart"></div>
     </section>
 
-    <!-- 5. Ensemble (Spagetti) -->
+    <!-- 5. Ensemble (Spagetti + Son 3 Run) -->
     <section class="tab-panel" id="tabEnsemble">
       <div class="toolbar">
         <select id="ensModelSelect"></select>
@@ -314,7 +314,7 @@
           <option value="precip">Sadece Yağış (%)</option>
         </select>
         <button id="ensBtn" class="btn-purple">Ensemble Çek</button>
-        <span class="status-text" id="ensStatus">Senaryo diyagramı için tıklayın.</span>
+        <span class="status-text" id="ensStatus">Senaryo diyagramı ve son 3 güncelleme için tıklayın.</span>
       </div>
       <div class="chart-box" id="ensembleChart"></div>
     </section>
@@ -1115,13 +1115,55 @@ function drawCompareChart() {
   }, true);
 }
 
-// Ensemble (Spagetti - Önbellek + Zoom)
+// --- ENSEMBLE SON 4 RUN (GÜNCEL + ÖNCEKİ 3) GEÇMİŞ YÖNETİMİ ---
+function saveEnsembleHistory(histKey, runLabel, h) {
+  if (!h?.time) return [];
+  const calcMean = (prefix) => {
+    const keys = Object.keys(h).filter(k => k === prefix || k.startsWith(`${prefix}_member`));
+    if (!keys.length) return null;
+    return h.time.map((_, i) => {
+      const vals = keys.map(k => h[k][i]).filter(v => v != null);
+      return vals.length ? +(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : null;
+    });
+  };
+  const pKeys = Object.keys(h).filter(k => k === "precipitation" || k.startsWith("precipitation_member"));
+  const probs = h.time.map((_, i) => {
+    const vals = pKeys.map(k => h[k][i]).filter(v => v != null);
+    return vals.length ? Math.round((vals.filter(v => v > 0.1).length / vals.length) * 100) : 0;
+  });
+
+  const entry = {
+    run: runLabel || new Date().toISOString().slice(0, 13),
+    time: h.time,
+    m850: calcMean("temperature_850hPa"),
+    m2m: calcMean("temperature_2m"),
+    probs
+  };
+
+  let hist = [];
+  try { hist = JSON.parse(localStorage.getItem(histKey) || "[]"); } catch {}
+  hist = hist.filter(item => item.run !== entry.run);
+  hist.unshift(entry);
+  hist = hist.slice(0, 4);
+  try { localStorage.setItem(histKey, JSON.stringify(hist)); } catch {}
+  return hist;
+}
+
+function getEnsembleHistory(histKey) {
+  try { return JSON.parse(localStorage.getItem(histKey) || "[]"); } catch { return []; }
+}
+
+// Ensemble (Spagetti - Önbellek + Zoom + Son 3 Run)
 document.getElementById("ensBtn").onclick = async () => {
   const name = ensModelSelect.value, cfg = ENS_MODELS[name];
   const ensKey = `ens_${cfg.slug}_${currentLoc.lat.toFixed(2)}_${currentLoc.lon.toFixed(2)}`;
+  const histKey = `wx_ens_hist_${cfg.slug}_${currentLoc.lat.toFixed(2)}_${currentLoc.lon.toFixed(2)}`;
+
   const cachedEns = getCache(ensKey);
   if (cachedEns) {
     ensembleData = cachedEns.data;
+    ensembleData._histKey = histKey;
+    ensembleData._runLabel = cachedEns.runLabel || (cachedEns.meta || "").split(" | ")[0] || "Güncel";
     document.getElementById("ensStatus").textContent = `${cachedEns.meta} • ⚡ Önbellek`;
     drawEnsembleChart();
     return;
@@ -1132,7 +1174,11 @@ document.getElementById("ensBtn").onclick = async () => {
     const u = `${ENSEMBLE_URL}?latitude=${currentLoc.lat}&longitude=${currentLoc.lon}&timezone=auto&forecast_days=${cfg.days}&models=${cfg.slug}&hourly=temperature_2m,temperature_850hPa,precipitation`;
     const [res, meta] = await Promise.all([fetch(u), fetchMeta(cfg.meta)]);
     ensembleData = await res.json();
-    setCache(ensKey, { data: ensembleData, meta });
+    const runLabel = meta.split(" | ")[0] || "Güncel";
+    saveEnsembleHistory(histKey, runLabel, ensembleData.hourly);
+    ensembleData._histKey = histKey;
+    ensembleData._runLabel = runLabel;
+    setCache(ensKey, { data: ensembleData, meta, runLabel });
     document.getElementById("ensStatus").textContent = `${meta} • 🌐 Canlı`;
     drawEnsembleChart();
   } catch { document.getElementById("ensStatus").textContent = "Ensemble verisi alınamadı."; }
@@ -1149,16 +1195,38 @@ function drawEnsembleChart() {
     return vals.length ? Math.round((vals.filter(v => v > 0.1).length / vals.length) * 100) : 0;
   });
 
+  const prevColors = ["#facc15", "#4ade80", "#f472b6"]; // Önceki -1, -2, -3
+  const prevRuns = ensembleData._histKey
+    ? getEnsembleHistory(ensembleData._histKey).filter(r => r.run !== ensembleData._runLabel).slice(0, 3)
+    : [];
+
   if (mode === "precip") {
+    const pSeries = [{ name: "Yağış Olasılığı (%)", type: "bar", data: probs, itemStyle: { color: "rgba(56,189,248,0.55)" } }];
+    const pLegend = ["Yağış Olasılığı (%)"];
+    prevRuns.forEach((pr, idx) => {
+      if (!pr.probs) return;
+      const valMap = Object.fromEntries(pr.time.map((t, i) => [t, pr.probs[i]]));
+      const aligned = h.time.map(t => valMap[t] ?? null);
+      if (aligned.some(v => v != null)) {
+        const sName = `Önceki -${idx + 1} (${pr.run.replace("Run: ", "")})`;
+        pLegend.push(sName);
+        pSeries.push({
+          name: sName, type: "line", showSymbol: false,
+          itemStyle: { color: prevColors[idx] }, lineStyle: { width: 1.8, type: "dashed" }, data: aligned
+        });
+      }
+    });
+
     charts.ensemble.setOption({
       backgroundColor: "transparent",
       toolbox: CHART_TOOLBOX,
       dataZoom: CHART_ZOOM_SLIDER,
+      legend: { data: pLegend, textStyle: { color: "#cbd5e1", fontSize: 11 }, top: 0, right: 36 },
       tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#38bdf8", textStyle: { color: "#f8fafc" } },
-      grid: { left: 45, right: 20, top: 28, bottom: 48 },
+      grid: { left: 45, right: 20, top: 34, bottom: 48 },
       xAxis: { type: "category", data: xData, axisLabel: { color: "#94a3b8" } },
       yAxis: { type: "value", max: 100, name: "%", axisLabel: { color: "#38bdf8" }, splitLine: { lineStyle: { color: "#334155", type: "dashed" } } },
-      series: [{ name: "Yağış Olasılığı (%)", type: "bar", data: probs, itemStyle: { color: "rgba(56,189,248,0.6)" } }]
+      series: pSeries
     }, true);
     return;
   }
@@ -1174,19 +1242,44 @@ function drawEnsembleChart() {
     const vals = mKeys.map(k => h[k][i]).filter(v => v != null);
     return vals.length ? +(vals.reduce((a,b)=>a+b,0)/vals.length).toFixed(1) : null;
   });
-  series.push({ name: `Ortalama (${mKeys.length} üye)`, type: "line", showSymbol: false, itemStyle: { color: "#fff" }, lineStyle: { width: 2.5 }, data: mean });
+
+  const meanName = `Ortalama (${mKeys.length} üye)`;
+  const legendItems = [meanName, "Yağış Olasılığı (%)"];
+  series.push({ name: meanName, type: "line", showSymbol: false, itemStyle: { color: "#fff" }, lineStyle: { width: 2.5 }, data: mean });
   series.push({ name: "Yağış Olasılığı (%)", type: "bar", yAxisIndex: 1, itemStyle: { color: "rgba(14,165,233,0.35)" }, data: probs });
+
+  const field = mode === "850" ? "m850" : "m2m";
+  prevRuns.forEach((pr, idx) => {
+    if (!pr[field]) return;
+    const valMap = Object.fromEntries(pr.time.map((t, i) => [t, pr[field][i]]));
+    const aligned = h.time.map(t => valMap[t] ?? null);
+    if (aligned.some(v => v != null)) {
+      const sName = `Önceki -${idx + 1} (${pr.run.replace("Run: ", "")})`;
+      legendItems.push(sName);
+      series.push({
+        name: sName, type: "line", showSymbol: false,
+        itemStyle: { color: prevColors[idx] }, lineStyle: { width: 1.8, type: "dashed" }, data: aligned
+      });
+    }
+  });
 
   charts.ensemble.setOption({
     backgroundColor: "transparent",
     toolbox: CHART_TOOLBOX,
     dataZoom: CHART_ZOOM_SLIDER,
+    legend: { data: legendItems, textStyle: { color: "#cbd5e1", fontSize: 11 }, top: 0, right: 36 },
     tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#38bdf8", textStyle: { color: "#f8fafc" }, formatter: (ps) => {
+      const lines = [ps[0].axisValue];
       const meanP = ps.find(p => p.seriesName.startsWith("Ortalama"));
+      if (meanP) lines.push(`${meanP.marker} ${meanP.seriesName}: <b>${meanP.value ?? "-"} °C</b>`);
+      ps.filter(p => p.seriesName.startsWith("Önceki")).forEach(p => {
+        if (p.value != null) lines.push(`${p.marker} ${p.seriesName}: <b>${p.value} °C</b>`);
+      });
       const rainP = ps.find(p => p.seriesName.startsWith("Yağış"));
-      return `${ps[0].axisValue}<br/>Ortalama: <b>${meanP?.value ?? "-"} °C</b><br/>Yağış Olasılığı: <b>%${rainP?.value ?? 0}</b>`;
+      if (rainP) lines.push(`${rainP.marker} Yağış Olasılığı: <b>%${rainP.value ?? 0}</b>`);
+      return lines.join("<br/>");
     }},
-    grid: { left: 45, right: 45, top: 28, bottom: 48 },
+    grid: { left: 45, right: 45, top: 34, bottom: 48 },
     xAxis: { type: "category", data: xData, axisLabel: { color: "#94a3b8" } },
     yAxis: [
       { type: "value", name: "°C", axisLabel: { color }, splitLine: { lineStyle: { color: "#334155", type: "dashed" } } },
