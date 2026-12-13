@@ -1,4 +1,4 @@
-const CACHE_NAME = "hava-pwa-v6";
+const CACHE_NAME = "hava-pwa-v7";
 const STATIC_ASSETS = [
   "./",
   "./index.html",
