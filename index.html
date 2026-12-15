@@ -44,6 +44,7 @@
     .btn-amber { background: #b45309; }
     .btn-teal { background: #0f766e; }
     .btn-purple { background: #7c3aed; }
+    .btn-ice { background: #0369a1; border: 1px solid #38bdf8; }
     .row { display: flex; gap: 8px; }
     .meta-box { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 12px; color: var(--muted); line-height: 1.6; }
     .badge-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
@@ -77,6 +78,37 @@
     .score-good { border-color: #22c55e; color: #86efac; }
     .score-mid { border-color: #eab308; color: #fde047; }
     .score-bad { border-color: #ef4444; color: #fca5a5; }
+
+    /* 15 Günlük AI Soğuk Sistem Radarı & Run-to-Run */
+    .ai-radar-box {
+      background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 55%, #0c4a6e 100%);
+      border: 1px solid #38bdf8; border-radius: 12px; padding: 12px 14px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .ai-radar-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+    .ai-radar-title { font-size: 13.5px; font-weight: 700; color: #e0f2fe; display: flex; align-items: center; gap: 6px; }
+    .ai-radar-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .ai-radar-actions button { width: auto; padding: 6px 12px; font-size: 12px; }
+    .ai-radar-summary { font-size: 12.8px; color: #e2e8f0; line-height: 1.5; }
+    .ai-radar-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+    .radar-badge {
+      background: rgba(15, 23, 42, 0.8); border: 1px solid var(--border);
+      border-radius: 7px; padding: 3px 9px; font-size: 11.5px; font-weight: 600; color: #e2e8f0;
+    }
+    .badge-cold-high { border-color: #38bdf8; color: #7dd3fc; background: rgba(14, 165, 233, 0.18); }
+    .badge-cold-severe { border-color: #a855f7; color: #e9d5ff; background: rgba(168, 85, 247, 0.22); }
+    .badge-cold-mid { border-color: #eab308; color: #fde047; background: rgba(234, 179, 8, 0.15); }
+    .badge-cold-none { border-color: #475569; color: #94a3b8; }
+    .ai-radar-details {
+      display: none; flex-direction: column; gap: 10px;
+      border-top: 1px solid rgba(56, 189, 248, 0.25); padding-top: 10px;
+    }
+    .ai-radar-details.open { display: flex; }
+    .ai-cold-chart { width: 100%; height: 240px; }
+    .cold-cell { color: #7dd3fc; font-weight: 700; }
+    .severe-cell { color: #d8b4fe; font-weight: 700; }
+    .trend-colder { color: #38bdf8; font-weight: 700; }
+    .trend-warmer { color: #fb923c; font-weight: 700; }
 
     /* Tabs */
     .tabs-bar { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
@@ -257,6 +289,32 @@
       </div>
     </section>
 
+    <!-- 15 Günlük AI Soğuk Sistem Radarı & Son 3 Güncelleme -->
+    <section class="ai-radar-box" id="aiRadarBox">
+      <div class="ai-radar-top">
+        <div class="ai-radar-title">❄️ 15 Günlük AI Soğuk Sistem Radarı <span style="font-size:11px; color:#7dd3fc; font-weight:500;">(WN3 + WN2 + AIFS)</span></div>
+        <div class="ai-radar-actions">
+          <button id="aiColdScanBtn" class="btn-ice">🔍 Soğuk Sistem Tara</button>
+          <button id="aiColdToggleBtn" class="btn-sec" style="display:none;">📊 Run-to-Run Detay</button>
+        </div>
+      </div>
+      <div class="ai-radar-summary" id="aiColdSummary">
+        WeatherNext 3, WeatherNext 2 ve ECMWF AIFS modellerini 15 gün boyunca tarayıp soğuk sistem olasılığını ve önceki 3 güncellemeyle farkını görmek için <strong>Soğuk Sistem Tara</strong> butonuna basın.
+      </div>
+      <div class="ai-radar-badges" id="aiColdBadges"></div>
+
+      <div class="ai-radar-details" id="aiColdDetails">
+        <div class="status-text" id="aiColdRunMeta">Güncelleme karşılaştırması: --</div>
+        <div class="ai-cold-chart" id="aiColdChart"></div>
+        <div class="table-wrap" style="max-height: 270px;">
+          <table class="cmp-table">
+            <thead id="aiColdTableHead"></thead>
+            <tbody id="aiColdTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
     <!-- PC Sekme Çubuğu -->
     <nav class="tabs-bar" id="pcTabs">
       <button class="tab-btn active" data-tab="tabHourlyChart">Saatlik Grafik</button>
@@ -318,7 +376,7 @@
       <div class="chart-box" id="compareChart"></div>
     </section>
 
-    <!-- 5. Gün Gün Model Tablosu (Yeni Menü) -->
+    <!-- 5. Gün Gün Model Tablosu -->
     <section class="tab-panel" id="tabCompareTable">
       <div class="toolbar">
         <select id="tblMetric">
@@ -670,13 +728,15 @@ let mapMode = "model";
 let radarFrames = [];
 let radarHost = "";
 let radarLayer = null;
+let aiColdScanned = false;
 
 // ECharts örnekleri
 const charts = {
   hourly: echarts.init(document.getElementById("hourlyChart")),
   upper: echarts.init(document.getElementById("upperChart")),
   compare: echarts.init(document.getElementById("compareChart")),
-  ensemble: echarts.init(document.getElementById("ensembleChart"))
+  ensemble: echarts.init(document.getElementById("ensembleChart")),
+  aiCold: echarts.init(document.getElementById("aiColdChart"))
 };
 window.addEventListener("resize", () => Object.values(charts).forEach(c => c.resize()));
 
@@ -686,11 +746,16 @@ L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&c
 let locMarker = L.marker([currentLoc.lat, currentLoc.lon]).addTo(map);
 let gridOverlay = null;
 
-function resetCompareViews() {
+function resetLocationViews() {
   compareData = {};
   ensembleData = null;
+  aiColdScanned = false;
   document.getElementById("cmpTableHead").innerHTML = "";
   document.getElementById("cmpTableBody").innerHTML = '<tr><td style="padding:24px; color:#94a3b8; text-align:center;">Konum değişti. Güncel tablo için yukarıdaki butona tıklayın.</td></tr>';
+  document.getElementById("aiColdSummary").innerHTML = `${currentLoc.name} için WeatherNext 3, WeatherNext 2 ve ECMWF AIFS modellerini taramak ve önceki 3 güncellemeyle kıyaslamak için <strong>Soğuk Sistem Tara</strong> butonuna basın.`;
+  document.getElementById("aiColdBadges").innerHTML = "";
+  document.getElementById("aiColdDetails").classList.remove("open");
+  document.getElementById("aiColdToggleBtn").style.display = "none";
 }
 
 map.on("click", async (e) => {
@@ -698,7 +763,7 @@ map.on("click", async (e) => {
   currentLoc = { name: `Konum (${lat.toFixed(3)}, ${lng.toFixed(3)})`, lat, lon: lng };
   locMarker.setLatLng([lat, lng]);
   document.getElementById("locTitle").textContent = currentLoc.name;
-  resetCompareViews();
+  resetLocationViews();
   checkLocationModelGuard();
   refreshFavUI();
   loadForecast();
@@ -759,7 +824,7 @@ document.getElementById("favSelect").onchange = (e) => {
     currentLoc = { ...found };
     locMarker.setLatLng([currentLoc.lat, currentLoc.lon]);
     document.getElementById("locTitle").textContent = currentLoc.name;
-    resetCompareViews();
+    resetLocationViews();
     checkLocationModelGuard();
     refreshFavUI(); loadForecast();
   }
@@ -786,14 +851,18 @@ async function doSearch() {
     currentLoc = { name: [l.name, l.admin1, l.country].filter(Boolean).join(", "), lat: l.latitude, lon: l.longitude };
     locMarker.setLatLng([currentLoc.lat, currentLoc.lon]);
     document.getElementById("locTitle").textContent = currentLoc.name;
-    resetCompareViews();
+    resetLocationViews();
     checkLocationModelGuard();
     refreshFavUI(); loadForecast();
   } catch { alert("Arama hatası."); }
 }
 document.getElementById("searchBtn").onclick = doSearch;
 document.getElementById("searchInput").addEventListener("keydown", e => { if (e.key === "Enter") doSearch(); });
-document.getElementById("refreshBtn").onclick = () => { loadForecast(true); loadVerification(); };
+document.getElementById("refreshBtn").onclick = () => {
+  loadForecast(true);
+  loadVerification();
+  if (aiColdScanned) scanAiColdSystem(true);
+};
 
 // 7 Günlük Doğrulama Tablosunu Yükle
 async function loadVerification() {
@@ -873,7 +942,15 @@ async function fetchModelData(cfg, force = false) {
 
   const h = data.hourly || {};
   [...Object.keys(PARAM_META), "wind_direction_10m"].forEach(k => {
-    if (!h[k] && h[`${k}_member01`]) h[k] = h[`${k}_member01`];
+    if (!h[k]) {
+      const mKeys = Object.keys(h).filter(mk => mk.startsWith(`${k}_member`));
+      if (mKeys.length) {
+        h[k] = h.time.map((_, i) => {
+          const vals = mKeys.map(mk => h[mk][i]).filter(v => v != null);
+          return vals.length ? +(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : null;
+        });
+      }
+    }
   });
 
   if (!h.snowfall && h.temperature_2m && h.precipitation) {
@@ -907,6 +984,320 @@ async function fetchModelData(cfg, force = false) {
   setCache(cacheKey, data);
   return data;
 }
+
+// --- 15 GÜNLÜK AI SOĞUK SİSTEM RADARI (WN3 + WN2 + AIFS) & SON 3 GÜNCELLEME ---
+const AI_RADAR_MODELS = [
+  { key: "wn3", name: "Google WeatherNext 3 (5-10 km)", short: "WN3", color: "#38bdf8" },
+  { key: "wn2", name: "Google WeatherNext 2 (25 km)", short: "WN2", color: "#818cf8" },
+  { key: "aifs", name: "ECMWF AIFS (25 km)", short: "AIFS", color: "#f97316" }
+];
+
+function getAiColdHistory(histKey) {
+  try { return JSON.parse(localStorage.getItem(histKey) || "[]"); } catch { return []; }
+}
+
+function saveAiColdHistory(histKey, entry) {
+  let hist = getAiColdHistory(histKey);
+  hist = hist.filter(item => item.runId !== entry.runId);
+  hist.unshift(entry);
+  hist = hist.slice(0, 4); // Güncel + Önceki 3 güncelleme
+  try { localStorage.setItem(histKey, JSON.stringify(hist)); } catch {}
+  return hist;
+}
+
+async function scanAiColdSystem(force = false) {
+  const btn = document.getElementById("aiColdScanBtn");
+  const sumEl = document.getElementById("aiColdSummary");
+  const badgesEl = document.getElementById("aiColdBadges");
+  btn.disabled = true;
+  sumEl.innerHTML = "❄️ <strong>WeatherNext 3</strong>, <strong>WeatherNext 2</strong> ve <strong>ECMWF AIFS</strong> 15 günlük 850 hPa & 2m verileri taranıyor...";
+  badgesEl.innerHTML = "";
+
+  try {
+    const results = await Promise.all(AI_RADAR_MODELS.map(async (m) => {
+      const cfg = MODELS[m.name];
+      const [dataRes, metaStr] = await Promise.allSettled([
+        fetchModelData(cfg, force),
+        fetchMeta(cfg.meta)
+      ]);
+      const data = dataRes.status === "fulfilled" ? dataRes.value : null;
+      const runShort = metaStr.status === "fulfilled"
+        ? (metaStr.value.split(" | ")[0] || "").replace("Run: ", "").trim()
+        : "";
+      return { ...m, data, runShort };
+    }));
+
+    const validModels = results.filter(r => r.data?.hourly?.time);
+    if (!validModels.length) throw new Error("AI model verileri alınamadı.");
+
+    // Ortak run etiketi oluştur (ör. "15 Ara 12Z" veya farklıysa "WN3:06Z · AIFS:12Z")
+    const uniqueRuns = [...new Set(validModels.map(m => m.runShort).filter(Boolean))];
+    const runId = uniqueRuns.length === 1
+      ? uniqueRuns[0]
+      : validModels.map(m => `${m.short}:${(m.runShort.split(" ").pop() || "?")}`).join(" · ");
+
+    // Günlük minimum 850 hPa, minimum 2m ve toplam yağışı çıkar
+    const daySet = new Set();
+    const perModelDaily = {};
+    validModels.forEach(m => {
+      const h = m.data.hourly;
+      const map = {};
+      h.time.forEach((t, i) => {
+        const d = t.slice(0, 10);
+        daySet.add(d);
+        if (!map[d]) map[d] = { t850: [], t2m: [], rain: 0 };
+        if (h.temperature_850hPa?.[i] != null) map[d].t850.push(h.temperature_850hPa[i]);
+        if (h.temperature_2m?.[i] != null) map[d].t2m.push(h.temperature_2m[i]);
+        if (h.precipitation?.[i] != null) map[d].rain += h.precipitation[i];
+      });
+      perModelDaily[m.key] = {};
+      Object.entries(map).forEach(([d, v]) => {
+        perModelDaily[m.key][d] = {
+          min850: v.t850.length ? +Math.min(...v.t850).toFixed(1) : null,
+          min2m: v.t2m.length ? +Math.min(...v.t2m).toFixed(1) : null,
+          rain: +v.rain.toFixed(1)
+        };
+      });
+    });
+
+    const days = [...daySet].sort().slice(0, 15).map(date => {
+      const wn3 = perModelDaily.wn3?.[date] || null;
+      const wn2 = perModelDaily.wn2?.[date] || null;
+      const aifs = perModelDaily.aifs?.[date] || null;
+      const list = [wn3, wn2, aifs].filter(Boolean);
+
+      const vals850 = list.map(x => x.min850).filter(v => v != null);
+      const vals2m = list.map(x => x.min2m).filter(v => v != null);
+      const valsRain = list.map(x => x.rain).filter(v => v != null);
+
+      const mean850 = vals850.length ? +(vals850.reduce((a, b) => a + b, 0) / vals850.length).toFixed(1) : null;
+      const mean2m = vals2m.length ? +(vals2m.reduce((a, b) => a + b, 0) / vals2m.length).toFixed(1) : null;
+      const meanRain = valsRain.length ? +(valsRain.reduce((a, b) => a + b, 0) / valsRain.length).toFixed(1) : 0;
+
+      const coldCount0 = vals850.filter(v => v <= 0).length;
+      const coldCountM4 = vals850.filter(v => v <= -4).length;
+
+      return {
+        date,
+        wn3_850: wn3?.min850 ?? null,
+        wn2_850: wn2?.min850 ?? null,
+        aifs_850: aifs?.min850 ?? null,
+        mean850,
+        mean2m,
+        meanRain,
+        coldCount0,
+        coldCountM4
+      };
+    });
+
+    const histKey = `wx_ai_cold_${currentLoc.lat.toFixed(2)}_${currentLoc.lon.toFixed(2)}`;
+    const hist = saveAiColdHistory(histKey, { runId: runId || new Date().toISOString().slice(0, 13), ts: Date.now(), days });
+
+    aiColdScanned = true;
+    renderAiColdRadar(hist);
+  } catch (e) {
+    sumEl.textContent = "Soğuk sistem taraması yapılamadı: " + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderAiColdRadar(hist) {
+  const current = hist[0];
+  const prevRuns = hist.slice(1, 4); // Önceki -1, -2, -3
+  const days = current.days;
+
+  const fmtDay = (dStr) => {
+    const dt = new Date(dStr + "T00:00:00");
+    return `${dt.getDate()} ${AYLAR[dt.getMonth() + 1]}`;
+  };
+
+  // En soğuk zirve günü bul (850 hPa bazlı)
+  const validDays = days.filter(d => d.mean850 != null);
+  const peakDay = validDays.reduce((a, b) => (b.mean850 < a.mean850 ? b : a), validDays[0]);
+
+  // 0°C ve altı soğuk günler & mutabakat
+  const coldDays = validDays.filter(d => d.mean850 <= 0);
+  const coolDays = validDays.filter(d => d.mean850 <= 2.5);
+  const maxConsensus0 = Math.max(0, ...days.map(d => d.coldCount0));
+
+  // Önceki -1 güncelleme ile kıyaslama
+  let deltaText = "";
+  let deltaBadgeClass = "badge-cold-none";
+  if (prevRuns.length && peakDay) {
+    const prev1 = prevRuns[0];
+    const sameDayPrev = prev1.days.find(d => d.date === peakDay.date)
+      || prev1.days.filter(d => d.mean850 != null).reduce((a, b) => (b.mean850 < a.mean850 ? b : a), null);
+    if (sameDayPrev?.mean850 != null) {
+      const diff = +(peakDay.mean850 - sameDayPrev.mean850).toFixed(1);
+      if (diff <= -1.0) {
+        deltaText = `📉 Önceki run'a (${prev1.runId}) göre ${Math.abs(diff)}°C daha SOĞUK (Sistem güçleniyor)`;
+        deltaBadgeClass = "badge-cold-high";
+      } else if (diff >= 1.0) {
+        deltaText = `📈 Önceki run'a (${prev1.runId}) göre +${diff}°C daha ILIK (Sistem kırpıldı)`;
+        deltaBadgeClass = "badge-cold-mid";
+      } else {
+        deltaText = `➡️ Önceki run (${prev1.runId}) ile paralel (${diff >= 0 ? "+" : ""}${diff}°C)`;
+        deltaBadgeClass = "badge-cold-high";
+      }
+    }
+  }
+
+  // Özet cümlesini oluştur
+  const sumEl = document.getElementById("aiColdSummary");
+  const badgesEl = document.getElementById("aiColdBadges");
+  let verdictHtml = "";
+  let consensusBadge = "";
+  let consensusClass = "badge-cold-none";
+
+  if (peakDay && peakDay.mean850 <= 0) {
+    const severity = peakDay.mean850 <= -8 ? "Sert Kutup / Sibirya Atağı"
+      : peakDay.mean850 <= -4 ? "Kuvvetli Soğuk Sistem"
+      : "Soğuk Hava Sistemi";
+    const entryDate = fmtDay(coldDays[0].date);
+    const peakDate = fmtDay(peakDay.date);
+    const rainOnCold = coldDays.reduce((s, d) => s + d.meanRain, 0);
+    const precipNote = rainOnCold >= 2.0
+      ? `Soğuk periyotta toplam <strong>~${rainOnCold.toFixed(1)} mm</strong> yağış var (yükseklerde kar potansiyeli).`
+      : `Soğuk çekirdek ağırlıklı olarak kuru/ayaz görünüyor.`;
+
+    consensusBadge = `${maxConsensus0}/3 AI Mutabık`;
+    consensusClass = peakDay.mean850 <= -4 ? "badge-cold-severe" : (maxConsensus0 >= 2 ? "badge-cold-high" : "badge-cold-mid");
+
+    verdictHtml = `🚨 <strong>${severity} Sinyali!</strong> Sistem girişi <strong>${entryDate}</strong> civarı, en soğuk zirve <strong>${peakDate}</strong> (850 hPa Ort: <strong>${peakDay.mean850}°C</strong>, 2m Min: <strong>${peakDay.mean2m ?? "-"}°C</strong>). ${precipNote}`;
+  } else if (peakDay && coolDays.length) {
+    const peakDate = fmtDay(peakDay.date);
+    consensusBadge = `${maxConsensus0}/3 AI (0°C Altı) · Serin Dalga`;
+    consensusClass = "badge-cold-mid";
+    verdictHtml = `🌥️ <strong>Sınırda / Serin Sistem:</strong> Önümüzdeki 15 günde kuvvetli bir kış soğuğu görünmüyor; en serin dönem <strong>${peakDate}</strong> civarı (850 hPa Ort: <strong>${peakDay.mean850}°C</strong>, 2m Min: <strong>${peakDay.mean2m ?? "-"}°C</strong>).`;
+  } else {
+    consensusBadge = "0/3 Soğuk Sistem Yok";
+    verdictHtml = `☀️ <strong>Belirgin Soğuk Sistem Yok:</strong> Önümüzdeki 15 gün boyunca 3 AI modelinde de 850 hPa sıcaklığı 0°C'nin altına inmiyor (En düşük: <strong>${fmtDay(peakDay.date)}</strong> · <strong>${peakDay.mean850}°C</strong>).`;
+  }
+
+  sumEl.innerHTML = verdictHtml;
+
+  const modelBreakdown = peakDay
+    ? `Zirve (${fmtDay(peakDay.date)}): WN3 ${peakDay.wn3_850 ?? "-"}° · WN2 ${peakDay.wn2_850 ?? "-"}° · AIFS ${peakDay.aifs_850 ?? "-"}°`
+    : "";
+
+  badgesEl.innerHTML = `
+    <span class="radar-badge ${consensusClass}">🎯 ${consensusBadge}</span>
+    <span class="radar-badge">🕒 Güncel: ${current.runId}</span>
+    ${modelBreakdown ? `<span class="radar-badge">🌡️ ${modelBreakdown}</span>` : ""}
+    ${deltaText ? `<span class="radar-badge ${deltaBadgeClass}">${deltaText}</span>` : `<span class="radar-badge">💾 Geçmiş kayıt: ${hist.length}/4 run (Yeni çıktı geldikçe kıyaslanır)</span>`}
+  `;
+
+  // Detay panelini ve butonu aç
+  const toggleBtn = document.getElementById("aiColdToggleBtn");
+  const detailsEl = document.getElementById("aiColdDetails");
+  toggleBtn.style.display = "inline-block";
+  detailsEl.classList.add("open");
+  toggleBtn.textContent = "🔼 Detayı Gizle";
+
+  document.getElementById("aiColdRunMeta").textContent = prevRuns.length
+    ? `Karşılaştırılan güncellemeler: Güncel (${current.runId})  vs.  ` + prevRuns.map((r, i) => `Önceki -${i + 1} (${r.runId})`).join("  •  ")
+    : `İlk güncelleme kaydedildi (${current.runId}). Sonraki 6–12 saatlik güncellemelerde taradığınızda önceki 3 güncelleme otomatik eklenecek.`;
+
+  // Run-to-Run 850 hPa Grafiği
+  const xLabels = days.map(d => fmtDay(d.date));
+  const prevColors = ["#facc15", "#4ade80", "#f472b6"]; // Önceki -1, -2, -3
+  const legendData = ["Güncel AI Ort.", "WN3", "WN2", "AIFS"];
+  const series = [
+    {
+      name: "Güncel AI Ort.", type: "line", smooth: true,
+      itemStyle: { color: "#38bdf8" }, lineStyle: { width: 3 },
+      data: days.map(d => d.mean850),
+      markLine: {
+        silent: true, symbol: "none",
+        lineStyle: { type: "dashed", width: 1.2 },
+        data: [
+          { yAxis: 0, lineStyle: { color: "#94a3b8" }, label: { formatter: "0°C", color: "#94a3b8", fontSize: 10 } },
+          { yAxis: -4, lineStyle: { color: "#a855f7" }, label: { formatter: "-4°C", color: "#d8b4fe", fontSize: 10 } }
+        ]
+      }
+    },
+    { name: "WN3", type: "line", showSymbol: false, itemStyle: { color: "#7dd3fc" }, lineStyle: { width: 1, opacity: 0.45 }, data: days.map(d => d.wn3_850) },
+    { name: "WN2", type: "line", showSymbol: false, itemStyle: { color: "#818cf8" }, lineStyle: { width: 1, opacity: 0.45 }, data: days.map(d => d.wn2_850) },
+    { name: "AIFS", type: "line", showSymbol: false, itemStyle: { color: "#f97316" }, lineStyle: { width: 1, opacity: 0.45 }, data: days.map(d => d.aifs_850) }
+  ];
+
+  prevRuns.forEach((pr, idx) => {
+    const mapVal = Object.fromEntries(pr.days.map(d => [d.date, d.mean850]));
+    const aligned = days.map(d => mapVal[d.date] ?? null);
+    if (aligned.some(v => v != null)) {
+      const sName = `Önceki -${idx + 1} (${pr.runId})`;
+      legendData.push(sName);
+      series.push({
+        name: sName, type: "line", smooth: true, showSymbol: false,
+        itemStyle: { color: prevColors[idx] }, lineStyle: { width: 2, type: "dashed" },
+        data: aligned
+      });
+    }
+  });
+
+  setTimeout(() => {
+    charts.aiCold.resize();
+    charts.aiCold.setOption({
+      backgroundColor: "transparent",
+      toolbox: CHART_TOOLBOX,
+      tooltip: { trigger: "axis", backgroundColor: "#0f172a", borderColor: "#38bdf8", textStyle: { color: "#f8fafc", fontSize: 12 } },
+      legend: { data: legendData, textStyle: { color: "#cbd5e1", fontSize: 11 }, top: 0, right: 36 },
+      grid: { left: 40, right: 24, top: 34, bottom: 26 },
+      xAxis: { type: "category", data: xLabels, axisLabel: { color: "#94a3b8", fontSize: 11 } },
+      yAxis: { type: "value", name: "850 hPa °C", nameTextStyle: { color: "#94a3b8", fontSize: 10 }, axisLabel: { color: "#cbd5e1" }, splitLine: { lineStyle: { color: "#334155", type: "dashed" } } },
+      series
+    }, true);
+  }, 40);
+
+  // Run-to-Run Günlük Karşılaştırma Tablosu
+  const prevHeaders = prevRuns.map((r, i) => `<th>Önceki -${i + 1}<span class="cell-sub">${r.runId}</span></th>`).join("");
+  document.getElementById("aiColdTableHead").innerHTML = `
+    <tr>
+      <th>Tarih</th>
+      <th class="avg-col">Güncel AI Ort.<span class="cell-sub">850hPa / 2m</span></th>
+      <th>WN3 · WN2 · AIFS<span class="cell-sub">850 hPa Min</span></th>
+      <th>Yağış</th>
+      ${prevHeaders}
+      <th>Değişim</th>
+    </tr>
+  `;
+
+  const prevMaps = prevRuns.map(r => Object.fromEntries(r.days.map(d => [d.date, d])));
+  document.getElementById("aiColdTableBody").innerHTML = days.map(d => {
+    const dt = new Date(d.date + "T00:00:00");
+    const dateLbl = `${dt.getDate()} ${AYLAR[dt.getMonth() + 1]} <span style="color:#94a3b8;font-weight:400;">${GUNLER[dt.getDay()]}</span>`;
+    const cls850 = d.mean850 == null ? "" : d.mean850 <= -4 ? "severe-cell" : d.mean850 <= 0 ? "cold-cell" : "";
+    const curCell = `<span class="${cls850}">${d.mean850 != null ? d.mean850 + "°" : "-"}</span> <span style="color:#94a3b8;">/ ${d.mean2m != null ? d.mean2m + "°" : "-"}</span>`;
+    const modelsCell = `${d.wn3_850 ?? "-"}° · ${d.wn2_850 ?? "-"}° · ${d.aifs_850 ?? "-"}°`;
+    const rainCell = d.meanRain >= 0.3 ? `<span class="rain-cell">${d.meanRain} mm</span>` : "—";
+
+    const pCells = prevMaps.map(pm => {
+      const pd = pm[d.date];
+      if (!pd || pd.mean850 == null) return `<td style="color:#475569;">—</td>`;
+      const pCls = pd.mean850 <= -4 ? "severe-cell" : pd.mean850 <= 0 ? "cold-cell" : "";
+      return `<td class="${pCls}">${pd.mean850}°</td>`;
+    }).join("");
+
+    let trendCell = "—";
+    if (prevMaps.length && d.mean850 != null && prevMaps[0][d.date]?.mean850 != null) {
+      const diff = +(d.mean850 - prevMaps[0][d.date].mean850).toFixed(1);
+      if (diff <= -0.5) trendCell = `<span class="trend-colder">❄️ ${diff}°</span>`;
+      else if (diff >= 0.5) trendCell = `<span class="trend-warmer">☀️ +${diff}°</span>`;
+      else trendCell = `<span style="color:#94a3b8;">0.0°</span>`;
+    }
+
+    return `<tr><td>${dateLbl}</td><td class="avg-col">${curCell}</td><td>${modelsCell}</td><td>${rainCell}</td>${pCells}<td>${trendCell}</td></tr>`;
+  }).join("");
+}
+
+document.getElementById("aiColdScanBtn").onclick = () => scanAiColdSystem(false);
+document.getElementById("aiColdToggleBtn").onclick = () => {
+  const detailsEl = document.getElementById("aiColdDetails");
+  const isOpen = detailsEl.classList.toggle("open");
+  document.getElementById("aiColdToggleBtn").textContent = isOpen ? "🔼 Detayı Gizle" : "📊 Run-to-Run Detay";
+  if (isOpen) setTimeout(() => charts.aiCold.resize(), 40);
+};
 
 async function loadForecast(force = false) {
   document.getElementById("runInfo").textContent = "Veri çekiliyor...";
@@ -1219,7 +1610,6 @@ function renderCompareTable() {
       if (metric === "precipitation_sum") {
         return `<td class="${rn >= 0.5 ? 'rain-cell' : ''}">${rn != null ? rn + " mm" : "—"}</td>`;
       }
-      // "both" özet görünümü
       const tempTxt = `${mx != null ? mx + "°" : "-"} / ${mn != null ? mn + "°" : "-"}`;
       const rainTxt = rn >= 0.2 ? `<span class="cell-sub cell-rain">💧 ${rn} mm</span>` : `<span class="cell-sub">—</span>`;
       return `<td>${tempTxt}${rainTxt}</td>`;
